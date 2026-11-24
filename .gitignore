@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+/target/
+*.kcapp
+*.wasm
+*.zip
+*.temp-stream-*

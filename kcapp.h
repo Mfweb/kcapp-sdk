@@ -1,0 +1,138 @@
+#ifndef KCAPP_H
+#define KCAPP_H
+#include <stdint.h>
+/* ABI 1: little endian, one foreground application. Export void kc_main(void).
+ * All calls return bytes produced or a negative Linux errno. No WASI required. */
+enum kc_app_op {
+    KC_INFO = 1,
+    KC_MILLIS,
+    KC_KEY,
+    KC_CONSOLE,
+    KC_SCREEN,
+    KC_PIXELS,
+    KC_RX_CONFIG,
+    KC_RX_STOP,
+    KC_FFT,
+    KC_IQ,
+    KC_AUDIO,
+    KC_ADSB,
+    KC_GPS,
+    KC_EXIT,
+    KC_DEMOD_TEXT,
+    KC_SOURCE_CONFIG,
+    KC_SOURCE_STATUS,
+    KC_SOURCE_OUTPUT,
+    KC_SOURCE_STOP,
+    KC_SOURCE_IQ_SLICE,
+    KC_SOURCE_FM_DATA,
+    KC_SOUND_OPEN,
+    KC_SPEAKER_WRITE,
+    KC_MIC_READ,
+    KC_SOUND_CLOSE,
+    KC_SOUND_DRAIN
+};
+enum { KC_WIDTH = 800, KC_HEIGHT = 400, KC_PACKET_MAX = 32768 };
+typedef struct {
+    uint32_t abi, width, height, board;
+} kc_app_info;
+/* demod 0=raw IQ and FFT, 1..15 receiver modes, 16=ADS-B, 17=GPS L1.
+ * center in Hz, span in Hz, RF input port (1/2). */
+typedef struct {
+    uint64_t center;
+    uint32_t span, port, demod, lowpass, rbw, bandwidth;
+} kc_app_rx;
+typedef struct {
+    uint16_t x, y, w, h;
+} kc_app_rect;
+/* KC_IQ/KC_AUDIO: header then signed int32 I,Q pairs or float32 mono. */
+typedef struct {
+    uint32_t sequence, rate, mode, count;
+    uint64_t center;
+} kc_app_block;
+/* KC_FFT: header then count float32 dBm bins, first_hz inclusive, last_hz exclusive. */
+typedef struct {
+    uint32_t sequence, count;
+    int64_t first_hz, last_hz;
+} kc_app_fft;
+typedef struct {
+    uint32_t icao, flags;
+    int32_t latitude_e5, longitude_e5;
+} kc_app_aircraft;
+typedef struct {
+    int32_t latitude_e7, longitude_e7, msl_cm;
+    uint16_t pdop_centi;
+    uint8_t used, flags;
+} kc_app_fix;
+typedef struct {
+    uint32_t code;
+    int32_t delta;
+} kc_app_key;
+typedef struct {
+    uint64_t hz;
+    int32_t dbm;
+    uint32_t port, modulation, tone_hz, mod_value, iq_swap;
+} kc_app_source;
+typedef struct {
+    uint64_t hz;
+    int32_t dbm, max_dbm;
+    uint32_t flags, modulation, load_percent, play_percent;
+} kc_app_source_status;
+enum {
+    KC_SRC_READY = 1,
+    KC_SRC_BUSY = 2,
+    KC_SRC_OUTPUT = 4,
+    KC_SRC_IQ_LOADED = 8,
+    KC_SRC_CALIBRATED = 16,
+    KC_SRC_ERROR = 32
+};
+typedef struct {
+    uint32_t start_cs, end_cs;
+} kc_app_slice;
+/* Existing front-panel media selection. Source 0=tone, 1=APRS, 2=SSTV, 3=mic, 4=voice WAV. */
+typedef struct {
+    uint32_t source, deviation, gain_percent, bitrate, sstv_mode;
+    char callsign[16], destination[16], path[80], information[257];
+    uint8_t reserved[3];
+} kc_app_fm_data;
+/* Optional bounded leaf under apps/assets/ on the SD card. The short request selects front-panel media. */
+typedef struct {
+    kc_app_slice slice;
+    char asset[48];
+} kc_app_iq_file;
+typedef struct {
+    kc_app_fm_data fm;
+    char asset[48];
+} kc_app_fm_file;
+enum {
+    KC_SOUND_SPEAKER = 1,
+    KC_SOUND_BOARD_MIC = 2,
+    KC_SOUND_HAND_MIC = 3,
+    KC_SOUND_RATE = 32000,
+    KC_SOUND_MAX_FRAMES = 2000
+};
+static inline int kc_app_writes(unsigned op) {
+    return op == KC_CONSOLE || op == KC_SCREEN || op == KC_PIXELS || op == KC_RX_CONFIG ||
+           op == KC_SOURCE_CONFIG || op == KC_SOURCE_OUTPUT || op == KC_SOURCE_IQ_SLICE ||
+           op == KC_SOURCE_FM_DATA || op == KC_SOUND_OPEN || op == KC_SPEAKER_WRITE;
+}
+/* KC_SCREEN payload is uint32_t: 0 text, 1 RGB565. KC_KEY knob code = 0x10000 + index. */
+#ifdef __wasm__
+#ifdef __cplusplus
+extern "C" {
+#endif
+__attribute__((import_module("kc"), import_name("call"))) int32_t kc_call(int32_t op, void *data,
+                                                                          uint32_t capacity);
+#ifdef __cplusplus
+}
+#endif
+__attribute__((noreturn)) static inline void kc_exit(void) {
+    kc_call(KC_EXIT, (void *)0, 0);
+    __builtin_trap();
+}
+#ifdef __cplusplus
+#define KC_MAIN extern "C" __attribute__((export_name("kc_main")))
+#else
+#define KC_MAIN __attribute__((export_name("kc_main")))
+#endif
+#endif
+#endif

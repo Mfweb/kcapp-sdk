@@ -1,0 +1,122 @@
+#![no_std]
+use kcapp as k;
+#[unsafe(no_mangle)]
+pub extern "C" fn kc_main() {
+    let mut info = k::Info::default();
+    let mut key = k::Key::default();
+    let mut ms = 0;
+    let mut rows = [k::Aircraft::default(); 2];
+    let mut fix = k::Fix::default();
+    let mut text = [0; 8];
+    let rx = k::Rx {
+        center: 5500000000,
+        span: 100000,
+        port: 2,
+        demod: 1,
+        lowpass: 7000,
+        rbw: 2000,
+        bandwidth: 12000,
+    };
+    let mut p = k::PixelPacket {
+        rect: k::Rect {
+            x: 3,
+            y: 5,
+            w: 2,
+            h: 1,
+        },
+        data: [0; (k::PACKET_MAX - 8) / 2],
+    };
+    p.data[..2].copy_from_slice(&[0xf800, 31]);
+    let mut f = k::FFTFrame {
+        header: k::Spectrum::default(),
+        bins: [0.; 4096],
+    };
+    let mut q = k::IQFrame {
+        header: k::Block::default(),
+        samples: [[0; 2]; 2000],
+    };
+    let mut a = k::AudioFrame {
+        header: k::Block::default(),
+        samples: [0.; 2000],
+    };
+    assert!(
+        k::info(&mut info) == 16
+            && info.board == 6
+            && k::millis(&mut ms) == 4
+            && ms == 0xfffffff1
+            && k::key(&mut key) == 8
+            && key.delta == -3
+            && k::console("SDK ✓") == 0
+            && k::screen(1) == 0
+            && k::pixels(&p) == 0
+            && k::configure(&rx) == 0
+            && k::stop() == 0
+            && k::fft(&mut f) == 28
+            && f.bins[0] == -73.5
+            && k::iq(&mut q) == 32
+            && q.samples[0][1] == -1234567
+            && k::audio(&mut a) == 28
+            && a.samples[0] == 0.5
+            && k::adsb(&mut rows) == 16
+            && rows[0].longitude_e5 == -123456
+            && k::gps(&mut fix) == 16
+            && fix.pdop_centi == 321
+            && k::demod_text(&mut text) == 1
+            && text[0] == b'D'
+    );
+    let src = k::Source {
+        hz: 5000000000,
+        dbm: -80,
+        ..Default::default()
+    };
+    let mut st = k::SourceStatus::default();
+    let mut fm = k::FmData {
+        source: 0,
+        deviation: 0,
+        gain_percent: 0,
+        bitrate: 0,
+        sstv_mode: 0,
+        callsign: [0; 16],
+        destination: [0; 16],
+        path: [0; 80],
+        information: [0; 257],
+        reserved: [0; 3],
+    };
+    fm.information[0] = b'A';
+    let mut pcm = [0.25];
+    assert!(
+        k::configure_source(&src) == 0
+            && k::source_status(&mut st) == 32
+            && st.flags == 5
+            && k::source_output(true) == 0
+            && k::source_stop() == 0
+            && k::source_iq_slice(&k::Slice {
+                start_cs: 0,
+                end_cs: 50
+            }) == 0
+            && k::source_fm_data(&fm) == 0
+            && k::sound_open(k::BOARD_MIC) == 0
+            && k::speaker_write(&pcm) == 0
+            && k::mic_read(&mut pcm) == 4
+            && pcm[0] == -0.125
+            && k::sound_close() == 0
+            && k::sound_drain() == 0
+    );
+    let mut iq_file = k::IqFile {
+        slice: k::Slice {
+            start_cs: 0,
+            end_cs: 0,
+        },
+        asset: [0; 48],
+    };
+    let mut fm_file = k::FmFile { fm, asset: [0; 48] };
+    iq_file.asset[0] = b'A';
+    fm_file.asset[0] = b'B';
+    assert_eq!(k::source_iq_file(&iq_file), 0);
+    assert_eq!(k::source_fm_file(&fm_file), 0);
+    k::exit()
+}
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    core::arch::wasm32::unreachable()
+}

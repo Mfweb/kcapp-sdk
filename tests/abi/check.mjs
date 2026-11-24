@@ -1,0 +1,52 @@
+// Run each independently compiled client against the same ABI byte fixtures.
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+
+for (const file of process.argv.slice(2)) {
+    const seen = [];
+    const exited = {};
+    const { instance } = await WebAssembly.instantiate(readFileSync(file), { kc: {
+        call(op, address, size) {
+            seen.push(op);
+            const bytes = new Uint8Array(instance.exports.memory.buffer, address, size);
+            const v = new DataView(bytes.buffer, address, size);
+            switch (op) {
+            case 1: assert.equal(size, 16); v.setUint32(12, 6, true); return 16;
+            case 2: assert.equal(size, 4); v.setUint32(0, 0xfffffff1, true); return 4;
+            case 3: assert.equal(size, 8); v.setInt32(4, -3, true); return 8;
+            case 4: assert.equal(new TextDecoder().decode(bytes), "SDK ✓"); return 0;
+            case 5: assert.equal(size, 4); assert.equal(v.getUint32(0, true), 1); return 0;
+            case 6:
+                assert.equal(size, 12);
+                assert.deepEqual(Array.from({length: 6}, (_,i)=>v.getUint16(i*2,true)), [3,5,2,1,0xf800,31]);
+                return 0;
+            case 7:
+                assert.equal(size, 32); assert.equal(v.getBigUint64(0,true), 5500000000n);
+                assert.deepEqual(Array.from({length: 6}, (_,i)=>v.getUint32(8+i*4,true)), [100000,2,1,7000,2000,12000]);
+                return 0;
+            case 8: assert.equal(size, 0); return 0;
+            case 9: assert.equal(size, 24+4096*4); v.setFloat32(24,-73.5,true); return 28;
+            case 10: assert.equal(size, 24+2000*8); v.setInt32(28,-1234567,true); return 32;
+            case 11: assert.equal(size, 24+2000*4); v.setFloat32(24,0.5,true); return 28;
+            case 12: assert.equal(size,32); v.setInt32(12,-123456,true); return 16;
+            case 13: assert.equal(size,16); v.setUint16(12,321,true); return 16;
+            case 15: assert.equal(size,8); bytes[0]=68; return 1;
+            case 16: assert.equal(size,32); assert.equal(v.getBigUint64(0,true),5000000000n); assert.equal(v.getInt32(8,true),-80); return 0;
+            case 17: assert.equal(size,32); v.setUint32(16,5,true); return 32;
+            case 18: assert.equal(size,4); assert.equal(v.getUint32(0,true),1); return 0;
+            case 19: case 25: case 26: assert.equal(size,0); return 0;
+            case 20: if (size === 56) {assert.equal(bytes[8],65); return 0;} assert.equal(size,8); assert.equal(v.getUint32(4,true),50); return 0;
+            case 21: if (size === 440) {assert.equal(bytes[392],66); return 0;} assert.equal(size,392); assert.equal(bytes[132],65); return 0;
+            case 22: assert.equal(size,4); assert.equal(v.getUint32(0,true),2); return 0;
+            case 23: assert.equal(size,4); assert.equal(v.getFloat32(0,true),0.25); return 0;
+            case 24: assert.equal(size,4); v.setFloat32(0,-0.125,true); return 4;
+            case 14: assert.equal(size,0); throw exited;
+            default: assert.fail("unexpected operation "+op);
+            }
+        }
+    }});
+    try { instance.exports.kc_main(); assert.fail("guest returned before Exit"); }
+    catch (err) { if (err !== exited) throw err; }
+    assert.deepEqual(seen, [1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,20,21,14]);
+    console.log(file + " PASS (26 ABI calls)");
+}
