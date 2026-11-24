@@ -29,22 +29,22 @@ Relative throughput is median reference time divided by median app time. Referen
 
 ## Run the workloads
 
-From the SDK root, compile each desired file in `bench/` as a separate freestanding Wasm module. For example:
+From the SDK root, compile each desired file in `c/bench/` as a separate freestanding Wasm module. For example:
 
 ```sh
-zig cc -target wasm32-freestanding -O2 -g0 -nostdlib -Wl,--no-entry bench/compute.c -o compute.kcapp
-python bench/make_assets.py apps/assets
+zig cc -target wasm32-freestanding -O2 -g0 -nostdlib -Wl,--no-entry c/bench/compute.c -o compute.kcapp
+python c/bench/make_assets.py apps/assets
 ```
 
 Put the modules under `apps/` on the SD card, alongside the `assets/` directory. Open a workload in Apps, read the counters, then press Enter to exit. Record first launch separately from subsequent runs.
 
 | Source | Workload |
 |---|---|
-| [compute.c](bench/compute.c) | Integer, FIR and memory timing with checksums |
-| [display.c](bench/display.c) | Synchronous calls and tiled full-screen updates |
-| [receive.c](bench/receive.c) | Combined FFT/IQ polling, followed by a separate FM audio window |
-| [sound.c](bench/sound.c) | Microphone sample count, peak level and speaker drain |
-| [media.c](bench/media.c) | IQ slice loading and FM source configuration with RF output off |
-| [source.c](bench/source.c) | Five modulation modes, followed by a user-triggered short 100 MHz CW pulse at a requested −80 dBm. Connect a 50 Ω dummy load to PORT1 before pressing Enter to enable the pulse. |
+| [compute.c](c/bench/compute.c) | Integer, FIR and memory timing with checksums |
+| [display.c](c/bench/display.c) | Synchronous calls and tiled full-screen updates |
+| [receive.c](c/bench/receive.c) | Combined FFT/IQ polling, followed by a separate FM audio window |
+| [sound.c](c/bench/sound.c) | Microphone sample count, peak level and speaker drain |
+| [media.c](c/bench/media.c) | IQ slice loading and FM source configuration with RF output off |
+| [source.c](c/bench/source.c) | Five modulation modes, followed by a user-triggered short 100 MHz CW pulse at a requested −80 dBm. Connect a 50 Ω dummy load to PORT1 before pressing Enter to enable the pulse. |
 
 The signal-source run confirmed gate-on and gate-off readback. Absolute RF power and acoustic output level require separate measurement equipment.

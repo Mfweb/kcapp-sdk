@@ -9,12 +9,12 @@ from app_name import HEADER, sections
 SDK = Path(__file__).resolve().parent
 FILES = (
     "README.md", "README.zh-CN.md", "BENCHMARKS.md", "app_name.py", "package_sdk.py",
-    "bench/report.h", "bench/compute.c", "bench/display.c", "bench/receive.c",
-    "bench/media.c", "bench/make_assets.py", "bench/sound.c", "bench/source.c",
-    "kcapp.h", "kcapp_client.h", "kcapp_lvgl.h", "example.c",
-    "example.rs", "receiver.c", "modes.c", "shift_exit.c", "go/go.mod",
+    "c/bench/report.h", "c/bench/compute.c", "c/bench/display.c", "c/bench/receive.c",
+    "c/bench/media.c", "c/bench/make_assets.py", "c/bench/sound.c", "c/bench/source.c",
+    "c/kcapp.h", "c/kcapp_client.h", "c/kcapp_lvgl.h", "c/examples/hello.c",
+    "c/examples/receiver.c", "c/examples/modes.c", "c/examples/shift_exit.c", "go/go.mod",
     "go/kcapp.go", "go/build_app.py", "go/examples/display/main.go",
-    "rust/Cargo.toml", "rust/Cargo.lock", "rust/src/lib.rs", "rust/examples/decoders.rs",
+    "rust/Cargo.toml", "rust/Cargo.lock", "rust/src/lib.rs", "rust/examples/decoders.rs", "rust/examples/hello.rs",
     "tests/test_metadata.py", "tests/abi/run.py", "tests/abi/check.mjs",
     "tests/abi/client.c", "tests/abi/client.rs", "tests/abi/go/go.mod", "tests/abi/go/main.go",
 )

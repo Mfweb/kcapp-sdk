@@ -10,6 +10,10 @@ path = "src/lib.rs"
 name = "decoders"
 crate-type = ["cdylib"]
 
+[[example]]
+name = "hello"
+crate-type = ["cdylib"]
+
 [profile.release]
 panic = "abort"
 opt-level = "s"

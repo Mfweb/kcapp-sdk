@@ -7,10 +7,10 @@ Build an app in C, C++, Go or Rust, copy its WebAssembly module to `apps/` on th
 The C example prints a greeting and exits when you press Enter. Run this from the SDK root with Clang and `wasm-ld` installed.
 
 ```sh
-clang --target=wasm32-unknown-unknown -Oz -nostdlib -Wl,--no-entry example.c -o hello.kcapp
+clang --target=wasm32-unknown-unknown -Oz -nostdlib -Wl,--no-entry -Ic c/examples/hello.c -o hello.kcapp
 ```
 
-You can also use `zig cc -target wasm32-freestanding` with the same optimization and linker flags. Include `kcapp_client.h` for typed calls and export your entry point as `KC_MAIN void kc_main(void)`. C++ can use the same headers and a freestanding toolchain. For an LVGL 9 display, use `kcapp_lvgl.h` with a partial RGB565 draw buffer.
+You can also use `zig cc -target wasm32-freestanding` with the same optimization and linker flags. In your own C or C++ project, add the SDK's `c/` directory to the compiler include path. Include `kcapp_client.h` for typed calls and export your entry point as `KC_MAIN void kc_main(void)`. C++ can use the same headers and a freestanding toolchain. For an LVGL 9 display, use `kcapp_lvgl.h` with a partial RGB565 draw buffer.
 
 **Go.** Install Go, TinyGo and Binaryen. The sample uses a regular `package main`. From the SDK root, build it with the following command.
 
@@ -62,11 +62,11 @@ Select an app with the knob, then press Enter or F1. F2 rescans the card. The fi
 | Signal source | Configure CW, AM, FM, PM or IQ. Read back readiness, level and gate state. Load an IQ slice or choose a supported FM data source. Enable output explicitly after checking readiness. |
 | Audio | Open the speaker, built-in microphone or hand-mic input. Transfer mono float32 PCM at a nominal 32 kHz, up to 2,000 frames per call. Drain playback before closing. |
 
-ABI 1 uses little-endian values. Successful reads return bytes, control calls return zero, and failures return a negative error code. Common results are `-11` for data pending, `-16` for a busy device and `-105` for insufficient buffer space. FFT and IQ calls deliver the latest available block. Use sequence numbers to detect skipped blocks. Speaker and microphone share hardware, so close one endpoint before opening another. Named IQ, voice and SSTV assets are single filenames under `apps/assets/`. [C bindings](kcapp_client.h) · [Go bindings](go/kcapp.go) · [Rust bindings](rust/src/lib.rs)
+ABI 1 uses little-endian values. Successful reads return bytes, control calls return zero, and failures return a negative error code. Common results are `-11` for data pending, `-16` for a busy device and `-105` for insufficient buffer space. FFT and IQ calls deliver the latest available block. Use sequence numbers to detect skipped blocks. Speaker and microphone share hardware, so close one endpoint before opening another. Named IQ, voice and SSTV assets are single filenames under `apps/assets/`. [C bindings](c/kcapp_client.h) · [Go bindings](go/kcapp.go) · [Rust bindings](rust/src/lib.rs)
 
 ## Examples and performance
 
-The source tree includes console, receiver and graphics examples, plus six workloads under [bench/](bench/). To run the supplied SDK ZIP examples, copy its `apps/` directory to the SD card. To generate assets for a source build, use `python bench/make_assets.py apps/assets`.
+The source tree includes console, receiver and graphics examples, plus six workloads under [c/bench/](c/bench/). To run the supplied SDK ZIP examples, copy its `apps/` directory to the SD card. To generate assets for a source build, use `python c/bench/make_assets.py apps/assets`.
 
 On one KC908, five paired runs gave median AOT times of **202 ms** for 12 million integer updates, **137 ms** for a single-precision FIR and **465 ms** for 128 MiB of logical memory traffic. The display test submitted **4.36 full frames/s**, and the receiver app collected **24.45 FFT frames/s**. The compute example took **54.55 s** to launch cold and **0.24–0.25 s** from cache. The benchmark report describes workloads, reference builds, data delivery and audio results. [Measurements and reproduction](BENCHMARKS.md)
 

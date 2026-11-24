@@ -6,16 +6,16 @@
 
 SDK 压缩包的 `apps/` 含六个基础示例、六个实机测试应用及其媒体素材，`SHA256SUMS` 包含每个文件的摘要。以下命令均从解压后的 SDK 根目录开始。
 
-## C
+## C / C++
 
-`kcapp_client.h` 提供类型化调用，底层 ABI 在 `kcapp.h`，LVGL 9 的显示适配器在 `kcapp_lvgl.h`。导出 `KC_MAIN void kc_main(void)`。可以用 Clang 加 wasm-ld，或使用 Zig 0.13 的 `zig cc -target wasm32-freestanding`。
+在自己的 C 或 C++ 工程中，将 SDK 的 `c/` 目录加入编译器的头文件搜索路径。`kcapp_client.h` 提供类型化调用，底层 ABI 在 `kcapp.h`，LVGL 9 的显示适配器在 `kcapp_lvgl.h`。导出 `KC_MAIN void kc_main(void)`。可以用 Clang 加 wasm-ld，或使用 Zig 0.13 的 `zig cc -target wasm32-freestanding`。
 
 ```sh
-clang --target=wasm32-unknown-unknown -Oz -nostdlib -Wl,--no-entry receiver.c -o receiver.kcapp
-clang --target=wasm32-unknown-unknown -Oz -nostdlib -Wl,--no-entry shift_exit.c -o shift-exit.kcapp
+clang --target=wasm32-unknown-unknown -Oz -nostdlib -Wl,--no-entry -Ic c/examples/receiver.c -o receiver.kcapp
+clang --target=wasm32-unknown-unknown -Oz -nostdlib -Wl,--no-entry -Ic c/examples/shift_exit.c -o shift-exit.kcapp
 ```
 
-`modes.c` 可用同一条 C 命令构建，逐项显示本机对 0–18 各模式的配置返回值。`receiver.c` 依次获取 FFT、IQ 和 FM 音频。
+`c/examples/modes.c` 可用同一条 C 命令构建，逐项显示本机对 0–18 各模式的配置返回值。`c/examples/receiver.c` 依次获取 FFT、IQ 和 FM 音频。
 
 ## Go
 

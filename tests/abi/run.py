@@ -22,7 +22,7 @@ if __name__ == "__main__":
         out = Path(temp)
         c = [args.zig, "cc", "-target", "wasm32-freestanding"] if args.zig else [
             "clang", "--target=wasm32-unknown-unknown"]
-        run(*c, "-Oz", "-nostdlib", "-Wl,--no-entry", "-I", SDK, HERE / "client.c",
+        run(*c, "-Oz", "-nostdlib", "-Wl,--no-entry", "-I", SDK / "c", HERE / "client.c",
             "-o", out / "c.wasm")
         rust = ["rustc", "--edition=2024", "--target", "wasm32-unknown-unknown",
                 "-C", "target-cpu=mvp", "-C", "panic=abort", "-C", "opt-level=s"]

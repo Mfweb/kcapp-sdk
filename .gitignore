@@ -1,6 +1,6 @@
 __pycache__/
 *.pyc
-/target/
+target/
 *.kcapp
 *.wasm
 *.zip
