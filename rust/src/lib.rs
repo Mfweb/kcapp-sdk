@@ -117,6 +117,9 @@ pub fn fft(out: &mut FFTFrame) -> i32 {
 pub fn iq(out: &mut IQFrame) -> i32 {
     read(10, out)
 }
+pub fn wait_iq(out: &mut IQFrame) -> i32 {
+    read(27, out)
+}
 pub fn audio(out: &mut AudioFrame) -> i32 {
     read(11, out)
 }

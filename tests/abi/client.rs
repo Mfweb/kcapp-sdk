@@ -54,6 +54,7 @@ pub extern "C" fn kc_main() {
             && k::fft(&mut f) == 28
             && f.bins[0] == -73.5
             && k::iq(&mut q) == 32
+            && k::wait_iq(&mut q) == 32
             && q.samples[0][1] == -1234567
             && k::audio(&mut a) == 28
             && a.samples[0] == 0.5

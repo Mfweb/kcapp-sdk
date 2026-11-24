@@ -21,7 +21,7 @@ func main() {
 	if k.ReadInfo(&info) != 16 || info.Board != 6 || k.ReadMillis(&ms) != 4 || ms != 0xfffffff1 ||
 		k.ReadKey(&key) != 8 || key.Delta != -3 || k.Console("SDK ✓") != 0 || k.Screen(1) != 0 ||
 		k.Pixels(&p) != 0 || k.Configure(&rx) != 0 || k.Stop() != 0 || k.ReadFFT(&f) != 28 || f.Bins[0] != -73.5 ||
-		k.ReadIQ(&q) != 32 || q.Samples[0][1] != -1234567 || k.ReadAudio(&a) != 28 || a.Samples[0] != 0.5 ||
+		k.ReadIQ(&q) != 32 || k.WaitIQ(&q) != 32 || q.Samples[0][1] != -1234567 || k.ReadAudio(&a) != 28 || a.Samples[0] != 0.5 ||
 		k.ReadADSB(rows[:]) != 16 || rows[0].LongitudeE5 != -123456 || k.ReadGPS(&fix) != 16 || fix.PDOPCenti != 321 ||
 		k.DemodText(text[:]) != 1 || text[0] != 'D' {
 		panic("SDK layout")

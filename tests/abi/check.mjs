@@ -26,7 +26,7 @@ for (const file of process.argv.slice(2)) {
                 return 0;
             case 8: assert.equal(size, 0); return 0;
             case 9: assert.equal(size, 24+4096*4); v.setFloat32(24,-73.5,true); return 28;
-            case 10: assert.equal(size, 24+2000*8); v.setInt32(28,-1234567,true); return 32;
+            case 27: case 10: assert.equal(size, 24+2000*8); v.setInt32(28,-1234567,true); return 32;
             case 11: assert.equal(size, 24+2000*4); v.setFloat32(24,0.5,true); return 28;
             case 12: assert.equal(size,32); v.setInt32(12,-123456,true); return 16;
             case 13: assert.equal(size,16); v.setUint16(12,321,true); return 16;
@@ -47,6 +47,6 @@ for (const file of process.argv.slice(2)) {
     }});
     try { instance.exports.kc_main(); assert.fail("guest returned before Exit"); }
     catch (err) { if (err !== exited) throw err; }
-    assert.deepEqual(seen, [1,2,3,4,5,6,7,8,9,10,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,20,21,14]);
-    console.log(file + " PASS (26 ABI calls)");
+    assert.deepEqual(seen, [1,2,3,4,5,6,7,8,9,10,27,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,20,21,14]);
+    console.log(file + " PASS (27 ABI calls)");
 }

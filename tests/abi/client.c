@@ -14,7 +14,7 @@ KC_MAIN void kc_main(void) {
     if (kc_info(&info) != 16 || info.board != 6 || kc_millis(&ms) != 4 || ms != 0xfffffff1 ||
         kc_key(&key) != 8 || key.delta != -3 || kc_console("SDK ✓", 7) || kc_screen(1) ||
         kc_pixels(&p) || kc_rx_config(&rx) || kc_rx_stop() || kc_fft(&f) != 28 ||
-        f.bins[0] != -73.5f || kc_iq(&q) != 32 || q.samples[0][1] != -1234567 ||
+        f.bins[0] != -73.5f || kc_iq(&q) != 32 || kc_iq_wait(&q) != 32 || q.samples[0][1] != -1234567 ||
         kc_audio(&a) != 28 || a.samples[0] != 0.5f || kc_adsb(rows, 2) != 16 ||
         rows[0].longitude_e5 != -123456 || kc_gps(&fix) != 16 || fix.pdop_centi != 321 ||
         kc_demod_text(text, 8) != 1 || text[0] != 'D')

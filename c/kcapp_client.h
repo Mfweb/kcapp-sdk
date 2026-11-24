@@ -34,6 +34,10 @@ static inline int32_t kc_fft(kc_fft_frame *out) {
 static inline int32_t kc_iq(kc_iq_frame *out) {
     return kc_call(KC_IQ, out, sizeof(*out));
 }
+/* Wait up to 250 ms for the next buffered IQ block. */
+static inline int32_t kc_iq_wait(kc_iq_frame *out) {
+    return kc_call(KC_IQ_WAIT, out, sizeof(*out));
+}
 static inline int32_t kc_audio(kc_audio_frame *out) {
     return kc_call(KC_AUDIO, out, sizeof(*out));
 }

@@ -27,6 +27,19 @@ Relative throughput is median reference time divided by median app time. Referen
 | Built-in mic | 157,839 samples in 5.020 s, including startup. The hand-mic endpoint also returned samples. |
 | Speaker | 96,000 mono samples written and playback drained in 3.040 s |
 
+## Buffered IQ and live FM
+
+On PORT2 at 94.1 MHz, a temporary Go app requested 180 kHz raw IQ bandwidth, decoded mono FM and submitted nominal 32 kHz PCM to the speaker while receiving. In 105.633 seconds the app consumed 11,120 IQ blocks with no sequence gaps and submitted 3,380,160 PCM frames. Peak occupancy was 13 of 128 IQ blocks. The playback device reported two underruns during the separate 99-second observation window. These counters measure IQ continuity and playback starvation separately.
+
+The observed stream carried 2,000 I/Q pairs per block at about 210,526 pairs/s. At this rate 128 blocks cover about 1.22 seconds. To reproduce the measurement, compare successive unsigned block sequence numbers from the buffered IQ call, count accepted speaker frames, and record elapsed time. For a backlog test, pause consumption briefly and continue checking sequence numbers after resuming.
+
+| Deliberate pause of the app | Peak IQ queue | Missing IQ blocks after resuming |
+|---|---:|---:|
+| About 0.54 s | 53 / 128 | 0 |
+| About 1.55 s | 128 / 128 | 32 |
+
+Playback resumed in both trials. The DAC exhausted its queued PCM once during each pause. IQ sequence counts refer to blocks delivered through the app interface.
+
 ## Run the workloads
 
 From the SDK root, compile each desired file in `c/bench/` as a separate freestanding Wasm module. For example:

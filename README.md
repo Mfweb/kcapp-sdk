@@ -62,7 +62,11 @@ Select an app with the knob, then press Enter or F1. F2 rescans the card. The fi
 | Signal source | Configure CW, AM, FM, PM or IQ. Read back readiness, level and gate state. Load an IQ slice or choose a supported FM data source. Enable output explicitly after checking readiness. |
 | Audio | Open the speaker, built-in microphone or hand-mic input. Transfer mono float32 PCM at a nominal 32 kHz, up to 2,000 frames per call. Drain playback before closing. |
 
-ABI 1 uses little-endian values. Successful reads return bytes, control calls return zero, and failures return a negative error code. Common results are `-11` for data pending, `-16` for a busy device and `-105` for insufficient buffer space. FFT and IQ calls deliver the latest available block. Use sequence numbers to detect skipped blocks. Speaker and microphone share hardware, so close one endpoint before opening another. Named IQ, voice and SSTV assets are single filenames under `apps/assets/`. [C bindings](c/kcapp_client.h) · [Go bindings](go/kcapp.go) · [Rust bindings](rust/src/lib.rs)
+ABI 1 uses little-endian values. Successful reads return bytes, control calls return zero, and failures return a negative error code. Common results are `-11` for data pending, `-16` for a busy device and `-105` for insufficient buffer space. FFT and the nonblocking IQ read deliver the latest available block. Speaker and microphone share hardware, so close one endpoint before opening another. Named IQ, voice and SSTV assets are single filenames under `apps/assets/`. [C bindings](c/kcapp_client.h) · [Go bindings](go/kcapp.go) · [Rust bindings](rust/src/lib.rs)
+
+For continuous DSP, configure raw IQ and call C `kc_iq_wait`, Go `WaitIQ`, or Rust `wait_iq` in a loop. The first wait subscribes. A wait returns the oldest queued block or sleeps until a block arrives. A wait that times out after about 250 ms returns `-11`. The queue holds 128 blocks and discards the oldest on overflow. Check consecutive sequence numbers (modulo 2³²) for gaps. The block count and sample rate determine the buffered duration. Retuning resets the queue. This call requires firmware with buffered IQ support.
+
+To play a software demodulator live, configure raw IQ first, then open the speaker once IQ is arriving. Submit mono PCM at 32 kHz while continuing to consume IQ and retain unwritten audio for retry. Close the speaker and stop the receiver when done.
 
 ## Examples and performance
 
@@ -70,4 +74,4 @@ The source tree includes console, receiver and graphics examples, plus six workl
 
 On one KC908, five paired runs gave median AOT times of **202 ms** for 12 million integer updates, **137 ms** for a single-precision FIR and **465 ms** for 128 MiB of logical memory traffic. The display test submitted **4.36 full frames/s**, and the receiver app collected **24.45 FFT frames/s**. The compute example took **54.55 s** to launch cold and **0.24–0.25 s** from cache. The benchmark report describes workloads, reference builds, data delivery and audio results. [Measurements and reproduction](BENCHMARKS.md)
 
-Run `python tests/test_metadata.py` for metadata checks. With the three language toolchains and Node.js installed, `python tests/abi/run.py` builds all three ABI clients and checks the data layouts for all 26 operations.
+Run `python tests/test_metadata.py` for metadata checks. With the three language toolchains and Node.js installed, `python tests/abi/run.py` builds all three ABI clients and checks the data layouts for all 27 operations.

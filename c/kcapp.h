@@ -29,7 +29,8 @@ enum kc_app_op {
     KC_SPEAKER_WRITE,
     KC_MIC_READ,
     KC_SOUND_CLOSE,
-    KC_SOUND_DRAIN
+    KC_SOUND_DRAIN,
+    KC_IQ_WAIT
 };
 enum { KC_WIDTH = 800, KC_HEIGHT = 400, KC_PACKET_MAX = 32768 };
 typedef struct {

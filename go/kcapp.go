@@ -72,6 +72,7 @@ func ReadMillis(out *uint32) int32    { return fixed(2, out) }
 func ReadKey(out *Key) int32          { return fixed(3, out) }
 func ReadFFT(out *FFTFrame) int32     { return fixed(9, out) }
 func ReadIQ(out *IQFrame) int32       { return fixed(10, out) }
+func WaitIQ(out *IQFrame) int32       { return fixed(27, out) }
 func ReadAudio(out *AudioFrame) int32 { return fixed(11, out) }
 func ReadGPS(out *Fix) int32          { return fixed(13, out) }
 func Console(text string) int32 {
