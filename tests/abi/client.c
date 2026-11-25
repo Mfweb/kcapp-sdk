@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 #include "kcapp_client.h"
 static kc_fft_frame f;
 static kc_iq_frame q;

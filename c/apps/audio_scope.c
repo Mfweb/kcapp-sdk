@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 /* KCApp: Baseband Audio / CW / DTMF Oscilloscope & Test Generator
  * Showcases: KC_AUDIO, KC_SOUND_OPEN (Board Mic / Hand Mic / Speaker), KC_MIC_READ,
  *            KC_SPEAKER_WRITE, KC_SOUND_DRAIN, KC_WALLTIME, KC_STORE_*, RGB565 UI, USB3 KC_CONSOLE.

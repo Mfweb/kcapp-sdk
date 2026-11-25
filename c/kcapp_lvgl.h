@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 #ifndef KCAPP_LVGL_H
 #define KCAPP_LVGL_H
 /* Guest-side LVGL 9 driver. Configure a partial RGB565 display and supply LVGL's tick. */

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mfweb
+// SPDX-License-Identifier: MIT
+
 // Package kcapp provides the KC908 ABI 1 for TinyGo wasm-unknown applications.
 // Status is a byte count, zero on successful controls, or a negative errno.
 package kcapp

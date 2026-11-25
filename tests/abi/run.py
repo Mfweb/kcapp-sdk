@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Mfweb
+# SPDX-License-Identifier: MIT
+
 """Build all three test guests and verify their ABI against fixed byte layouts."""
 import argparse
 import sys

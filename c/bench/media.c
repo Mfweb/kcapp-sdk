@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 #include "report.h"
 static int ready(unsigned flags) {
     uint32_t t = ms();

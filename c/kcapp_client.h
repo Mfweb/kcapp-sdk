@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 #ifndef KCAPP_CLIENT_H
 #define KCAPP_CLIENT_H
 #include "kcapp.h"

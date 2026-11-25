@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Mfweb
+# SPDX-License-Identifier: MIT
+
 """Write optional KC908 app metadata stored in Wasm custom sections."""
 import argparse
 import os

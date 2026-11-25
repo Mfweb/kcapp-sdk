@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mfweb
+// SPDX-License-Identifier: MIT
+
 // Run each independently compiled client against the same ABI byte fixtures.
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";

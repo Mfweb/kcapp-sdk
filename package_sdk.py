@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Mfweb
+# SPDX-License-Identifier: MIT
+
 """Package the external SDK and its built example applications."""
 import argparse
 import hashlib
@@ -8,7 +11,7 @@ from app_name import HEADER, sections
 
 SDK = Path(__file__).resolve().parent
 FILES = (
-    "README.md", "README.zh-CN.md", "BENCHMARKS.md", "app_name.py", "package_sdk.py",
+    "LICENSE", "README.md", "README.zh-CN.md", "BENCHMARKS.md", "app_name.py", "package_sdk.py",
     "c/bench/report.h", "c/bench/compute.c", "c/bench/display.c", "c/bench/receive.c",
     "c/bench/media.c", "c/bench/make_assets.py", "c/bench/sound.c", "c/bench/source.c",
     "c/kcapp.h", "c/kcapp_client.h", "c/kcapp_lvgl.h", "c/examples/hello.c",

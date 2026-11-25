@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Mfweb
+# SPDX-License-Identifier: MIT
+
 """Build a normal Go main package for KC908 with TinyGo's freestanding target."""
 import argparse
 from pathlib import Path

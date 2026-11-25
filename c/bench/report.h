@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 #ifndef KC_BENCH_REPORT_H
 #define KC_BENCH_REPORT_H
 #include <stdint.h>

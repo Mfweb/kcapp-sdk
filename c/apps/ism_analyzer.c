@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 /* KCApp: 433/315/868/915 MHz ISM OOK/FSK Signal Analyzer & Decoder
  * Showcases: KC_RX_CONFIG(demod=0), KC_IQ_WAIT (buffered raw IQ), KC_FFT,
  *            KC_WALLTIME, KC_STORE_*, RGB565 logic/envelope scope + histogram, USB3 KC_CONSOLE.

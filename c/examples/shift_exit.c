@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 /* Exercise the host's physical SHIFT escape while guest code stops calling the API. */
 #include "kcapp_client.h"
 KC_MAIN void kc_main(void) {

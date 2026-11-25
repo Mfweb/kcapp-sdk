@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Mfweb
+# SPDX-License-Identifier: MIT
+
 """Exercise the public metadata CLI without a target device or SDK toolchain."""
 from pathlib import Path
 import subprocess

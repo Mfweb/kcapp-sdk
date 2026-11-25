@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 #include "kcapp.h"
 
 KC_MAIN void kc_main(void) {

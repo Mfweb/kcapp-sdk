@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 /* Lightweight freestanding RGB565 graphics, 5x7 font, and math helpers for KCApps. */
 #ifndef KCAPP_GFX_H
 #define KCAPP_GFX_H

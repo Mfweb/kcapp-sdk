@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mfweb
+// SPDX-License-Identifier: MIT
+
 #![no_std]
 use kcapp as k;
 #[unsafe(no_mangle)]

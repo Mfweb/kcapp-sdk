@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Mfweb
+# SPDX-License-Identifier: MIT
+
 """Generate small deterministic media for the gate-closed signal-source test."""
 from pathlib import Path
 import argparse

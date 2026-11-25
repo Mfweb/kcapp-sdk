@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 /* Freestanding baseband Audio FFT, Goertzel DTMF decoder, adaptive CW decoder, and tone synth. */
 #ifndef KCAPP_AUDIO_DSP_H
 #define KCAPP_AUDIO_DSP_H

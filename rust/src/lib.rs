@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mfweb
+// SPDX-License-Identifier: MIT
+
 #![no_std]
 //! KC908 ABI 1. Reads return a byte count or negative errno. Use header.count
 //! to select the valid samples after a successful frame read.

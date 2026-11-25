@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mfweb
+// SPDX-License-Identifier: MIT
+
 #![no_std]
 #![no_main]
 use core::fmt::{self, Write};

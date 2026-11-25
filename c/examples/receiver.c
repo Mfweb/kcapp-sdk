@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 /* Read a raw spectrum and IQ block, then switch to FM and read decoded PCM. */
 #include "kcapp_client.h"
 static kc_fft_frame spectrum;

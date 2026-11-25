@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 /* Freestanding 433/315 MHz ISM OOK/ASK envelope detector & protocol decoder. */
 #ifndef KCAPP_ISM_DECODE_H
 #define KCAPP_ISM_DECODE_H

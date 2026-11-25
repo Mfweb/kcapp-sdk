@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 #include "report.h"
 static uint32_t data[262144];
 static volatile uint32_t result;

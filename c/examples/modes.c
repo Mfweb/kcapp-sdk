@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 /* Display the current board's configuration result for each receive mode. */
 #include "kcapp_client.h"
 

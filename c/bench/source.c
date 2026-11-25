@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 #include "report.h"
 /* Connect a 50-ohm dummy load to PORT1 before pressing Enter to authorize one pulse. */
 KC_MAIN void kc_main(void) {

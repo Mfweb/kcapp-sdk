@@ -101,3 +101,7 @@ Copy built `.kcapp` modules to `apps/` on the SD card to run them on the KC908 (
 | Benchmark | `Bench-source.kcapp` | [c/bench/source.c](c/bench/source.c) | C | Configures all five modulations and requests a brief PORT1, 100 MHz, −80 dBm CW pulse on ENTER (**connect a 50 Ω dummy load to PORT1 before running**). |
 
 > All benchmark apps return to the launcher on ENTER; the three showcase apps exit cleanly via their bottom F5 button, and holding physical SHIFT for five seconds always forces exit from any running app.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

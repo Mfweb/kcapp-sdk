@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 #include "report.h"
 static kc_fft_frame spectrum;
 static kc_iq_frame iq;

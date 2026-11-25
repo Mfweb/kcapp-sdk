@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Mfweb
+// SPDX-License-Identifier: MIT
+
 // The panel starts with three RGB565 stripes. Turn a knob or press a key
 // to see the event and machine information. ENTER then exits to the app list.
 package main

@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 /* Native host unit tests for sat_tracker, ism_analyzer, and audio_scope DSP/orbital cores. */
 #include "sat_math.h"
 #include "ism_decode.h"

@@ -143,3 +143,7 @@ SDK 源码树包含功能演示应用、三语言基础示例以及实机性能/
 | 实机测试 | `Bench-source.kcapp` | [c/bench/source.c](c/bench/source.c) | C | 配置 5 种调制，按 ENTER 后请求一次 PORT1、100 MHz、−80 dBm 短 CW 脉冲（**进入前请将 PORT1 接至 50 Ω 假负载**）。 |
 
 > 上述实机测试应用在结束时均按 ENTER 返回应用列表；三个功能演示应用支持通过底部自绘 F5 键正常退出，所有应用运行中均可长按物理 SHIFT 5 秒强制退出。
+
+## 许可证
+
+本项目基于 [MIT 许可证](LICENSE) 开源。

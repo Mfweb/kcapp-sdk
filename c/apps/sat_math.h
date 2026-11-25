@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 /* Freestanding Keplerian + J2 satellite propagator and Doppler calculator. */
 #ifndef KCAPP_SAT_MATH_H
 #define KCAPP_SAT_MATH_H

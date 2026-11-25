@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mfweb
+ * SPDX-License-Identifier: MIT
+ */
+
 /* KCApp: Satellite Pass & Live Doppler Tracker
  * Showcases: KC_WALLTIME, KC_SENSORS (compass/tilt/env), KC_GPS, KC_STORE_*,
  *            KC_RX_CONFIG (live Doppler tracking), KC_FFT, RGB565 graphics, USB3 KC_CONSOLE.
