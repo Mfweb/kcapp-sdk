@@ -80,10 +80,30 @@ python app_name.py my.kcapp --author ""
 | 打开声音端点、释放声音端点 | kc_sound_open / kc_sound_close | SoundOpen / SoundClose | sound_open / sound_close |
 | 扬声器写入、等待播放队列排空 | kc_speaker_write / kc_sound_drain | SpeakerWrite / SoundDrain | speaker_write / sound_drain |
 | 麦克风读取 | kc_mic_read | MicRead | mic_read |
+| 只读传感器（指南针、倾角、气压、海拔、温度） | kc_sensors | ReadSensors | sensors |
+| 只读墙钟（UTC 时间戳与本地时区偏移） | kc_walltime | ReadWallTime | walltime |
+| 沙盒持久化目录列表 / 读 / 原子写 / 删除 | kc_store_list / kc_store_read / kc_store_write / kc_store_delete | StoreList / StoreRead / StoreWrite / StoreDelete | store_list / store_read / store_write / store_delete |
+
+## 传感器、墙钟与沙盒持久化存储
+
+- **只读传感器（`KC_SENSORS`）**：返回 72 字节定长结构，按 `flags` 位掩码指示有效字段（bit0 磁航向、bit1 俯仰/横滚/三轴加速度、bit2 磁力计、bit3 气压/海拔/环境温度、bit4 CPU/RFIC 温度）。宿主仅在应用活跃读取期间按需轮询姿态。
+- **只读墙钟（`KC_WALLTIME`）**：返回 UTC Unix 秒/纳秒与本地时区秒偏移；`flags` bit0 表示有效系统时钟、bit1 表示时区有效、bit2 表示软件 GPS 已锁星。
+- **沙盒持久化目录（`apps/data/<应用目录>/`）**：目录名由宿主根据已启动的 `.kcapp` 文件名派生，客体不可指定路径或跨应用访问。仅支持单层安全 ASCII 文件名（最长 47 字节，禁止 `/`、`\`、`..`、首尾 `.`、DOS 保留名与 `.kcapp/.aot/.tmp/.part` 后缀）。单文件上限 256 KiB、单应用最多 32 个文件、总配额 2 MiB，单次读写上限 16 KiB。所有写入通过后台存储线程加 `kc_sd_lease` 与原子重命名落盘，不阻塞界面与射频，且不放松 Wasm 进程 `UID 64011` / `RLIMIT_FSIZE=0` 隔离。
+
+## USB3 调试
+
+设备处于自制系统 USB3 MCP 模式时，可使用 `ktos-mcp.exe` 命令行一键上传、启动并实时拉取应用通过 `KC_CONSOLE` 打印的调试日志（图形模式下同样记录到 8 KiB 调试环形缓冲区）：
+
+```sh
+ktos-mcp.exe -app-upload sat_tracker.kcapp -app-run -app-tail
+ktos-mcp.exe -app-stop
+```
+
+在 MCP 客户端中也可直接调用 `app_list`、`app_scan`、`app_upload`、`app_remove`、`app_launch`、`app_stop`、`app_console`。
 
 连续解调时可循环调用 `kc_iq_wait`、`WaitIQ` 或 `wait_iq`。第一次调用开始订阅。队列有数据时立即返回最早的一块，队列为空时等待数据到达，约 250 ms 超时返回 `-11`。队列最多容纳 128 块，满时丢弃最早的一块。可用连续的 32 位无符号序号检查缺口，缓冲时长取决于实际每块采样数和采样率。重新调谐会清空队列。该接口需要支持缓冲 IQ 的固件。
 
-射频频率、跨度、低通、RBW、带宽均以 Hz 为单位，端口取 1 或 2。解调模式 0 为原始 IQ，1–6 依次为 FM、AM、USB、LSB、CW、IQ，7–15 为 dPMR、DMR、PDT、NXDN-D、NXDN-VD、P25P1、YSF、D-STAR、TETRA，16 为 ADS-B，17 为 GPS L1。GPS 中心频率为 1575420000 Hz。可用模式取决于设备能力。FFT 用 `header.count` 截取，IQ 和音频用头部的 `count` 与 `rate`；ADS-B 成功返回 0 表示当前目标列表为空。GPS 经纬度单位为 10⁻⁷ 度，ADS-B 经纬度单位为 10⁻⁵ 度。应用可返回或主动调用退出函数，用户可按 F5 或长按物理 SHIFT 5 秒退出。
+射频频率、跨度、低通、RBW、带宽均以 Hz 为单位，端口取 1 或 2。解调模式 0 为原始 IQ，1–6 依次为 FM、AM、USB、LSB、CW、IQ，7–15 为 dPMR、DMR、PDT、NXDN-D、NXDN-VD、P25P1、YSF、D-STAR、TETRA，16 为 ADS-B，17 为 GPS L1。GPS 中心频率为 1575420000 Hz。可用模式取决于设备能力。FFT 用 `header.count` 截取，IQ 和音频用头部的 `count` 与 `rate`；ADS-B 成功返回 0 表示当前目标列表为空。GPS 经纬度单位为 10⁻⁷ 度，ADS-B 经纬度单位为 10⁻⁵ 度。应用可返回或主动调用退出函数；运行期间底部 FN 区域与 F1–F5 按键全部交由应用使用，宿主仅保留长按物理 SHIFT 5 秒强制退出。
 
 ## 信号源
 
@@ -99,6 +119,27 @@ IQ 片段起止单位为 0.01 秒，结束值 0 表示到文件末尾。IQ WAV �
 
 同一台 KC908 五轮配对测试中，整数、单精度 FIR 和 128 MiB 逻辑内存读写的 AOT 中位耗时分别为 **202、137、465 ms**，对应同源 Clang 原生参考的 **57%、129%、71%** 吞吐。计算示例首次启动 54.55 秒，缓存启动 0.24–0.25 秒。800×400 RGB565 全屏分块提交为 4.36 帧/秒，FFT 为 24.45 帧/秒。机身麦克风在 5.020 秒返回 157839 个样本，扬声器 96000 帧在 3.040 秒内排空。Go 实时 FM 解调在 94.1 MHz 连续处理 11120 个 IQ 块，105.633 秒内序号缺口为 0。应用暂停约 0.54 秒时仍无缺块，约 1.55 秒时缓冲溢出 32 块。正常播放的 99 秒观测窗口记录到 2 次 PCM 欠载。不同编译器、数据规模及读取方式会影响结果。[完整数据、指标口径与复现方法](BENCHMARKS.md)
 
-## 实机测试应用
+## APP示例
 
-将 SDK 的 `apps/` 内容复制到 SD 卡同名目录，保留 `assets/` 子目录。Bench-compute 测整数、浮点 FIR 和内存，Bench-display 测宿主接口往返和全屏分块提交，Bench-receive 统计波形数据量，Bench-sound 测麦克风与扬声器，Bench-media 验证关闭输出时装载 IQ 与设置 FM 数据源。Bench-source 配置五种调制，并在用户按 ENTER 后请求一次 PORT1、100 MHz、−80 dBm 的短 CW 脉冲；进入该测试前将 PORT1 接至 50 Ω 假负载。各应用结束时按 ENTER 返回。
+SDK 源码树包含功能演示应用、三语言基础示例以及实机性能/硬件测试应用。将编译好的 `.kcapp` 复制到 SD 卡 `apps/` 目录即可运行（三个功能演示应用的预编译产物位于仓库 `dist/kcapps/`；如需运行媒体测试，请先执行 `python c/bench/make_assets.py apps/assets` 生成素材并随同 `assets/` 目录复制到 SD 卡）。
+
+| 分类 | 应用 / 产物名 | 源码位置 | 语言 | 说明 |
+|---|---|---|---|---|
+| 功能演示 | 卫星追踪（`sat_tracker.kcapp`） | [c/apps/sat_tracker.c](c/apps/sat_tracker.c)（依赖 `sat_math.h`、`kcapp_gfx.h`） | C | LEO 业余/气象卫星星历预测、指南针/倾角引导、GPS 定位、实时多普勒自动调谐与沙盒保存 QTH 配置（`800 × 454` 图形界面 + 自绘底栏）。 |
+| 功能演示 | ISM 信号分析（`ism_analyzer.kcapp`） | [c/apps/ism_analyzer.c](c/apps/ism_analyzer.c)（依赖 `ism_decode.h`、`kcapp_gfx.h`） | C | 433/315/868/915 MHz 原始 IQ（`kc_iq_wait`）实时包络/逻辑波形、脉冲直方图、OOK/EV1527/PT2262 解码、冻结抓包与沙盒日志记录。 |
+| 功能演示 | 音频示波器（`audio_scope.kcapp`） | [c/apps/audio_scope.c](c/apps/audio_scope.c)（依赖 `audio_dsp.h`、`kcapp_gfx.h`） | C | 机身麦/手咪/FM 接收机三源切换、实时时域波形与 8 kHz 频谱、DTMF/CW 解码，支持扬声器发射 DTMF/CW 测试音与保存日志。 |
+| 基础示例 | `00-C-Hello.kcapp` | [c/examples/hello.c](c/examples/hello.c) | C | 最小控制台问候示例，按 ENTER 退出。 |
+| 基础示例 | `01-C-Receiver.kcapp` | [c/examples/receiver.c](c/examples/receiver.c) | C | 接收机接口示例：依次配置并读取原始 FFT、IQ 与 FM 解调 PCM。 |
+| 基础示例 | `02-Go-Display.kcapp` | [go/examples/display/main.go](go/examples/display/main.go) | Go | 图形与输入示例：绘制红绿蓝 RGB565 色块，旋钮或按键切回控制台打印板型、事件与耗时。 |
+| 基础示例 | `03-Rust-Decoders.kcapp` | [rust/examples/decoders.rs](rust/examples/decoders.rs) | Rust | 数字解调器示例：依次验证 DMR、ADS-B、GPS L1 与 DTMB 配置及状态/数据读取。 |
+| 基础示例 | `04-C-Shift-Exit.kcapp` | [c/examples/shift_exit.c](c/examples/shift_exit.c) | C | 死循环不响应常规按键，用于验证长按物理 SHIFT 5 秒宿主强制退出机制。 |
+| 基础示例 | `05-C-Modes.kcapp` | [c/examples/modes.c](c/examples/modes.c) | C | 逐项探测本机对 0–18 全部接收解调模式的配置返回值。 |
+| 基础示例 | Rust 最小控制台 | [rust/examples/hello.rs](rust/examples/hello.rs) | Rust | 直接调用底层 `kc.call` 的最小 `#![no_std]` 控制台示例，按 ENTER 退出。 |
+| 实机测试 | `Bench-compute.kcapp` | [c/bench/compute.c](c/bench/compute.c) | C | CPU 整数、单精度 FIR 浮点与 128 MiB 逻辑内存吞吐基准测试。 |
+| 实机测试 | `Bench-display.kcapp` | [c/bench/display.c](c/bench/display.c) | C | 宿主接口往返延迟与 RGB565 全屏分块提交帧率测试。 |
+| 实机测试 | `Bench-receive.kcapp` | [c/bench/receive.c](c/bench/receive.c) | C | 接收机 FFT / IQ 波形采集数据量与吞吐统计。 |
+| 实机测试 | `Bench-sound.kcapp` | [c/bench/sound.c](c/bench/sound.c) | C | 机身麦克风采样与扬声器 PCM 播放/排空测试。 |
+| 实机测试 | `Bench-media.kcapp` | [c/bench/media.c](c/bench/media.c) | C | 信号源关输出状态下验证 IQ 素材装载与 FM 数据源设置（需搭配 `apps/assets/` 素材）。 |
+| 实机测试 | `Bench-source.kcapp` | [c/bench/source.c](c/bench/source.c) | C | 配置 5 种调制，按 ENTER 后请求一次 PORT1、100 MHz、−80 dBm 短 CW 脉冲（**进入前请将 PORT1 接至 50 Ω 假负载**）。 |
+
+> 上述实机测试应用在结束时均按 ENTER 返回应用列表；三个功能演示应用支持通过底部自绘 F5 键正常退出，所有应用运行中均可长按物理 SHIFT 5 秒强制退出。

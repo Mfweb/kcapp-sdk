@@ -52,15 +52,18 @@ A section's payload after its section name is the UTF-8 text, with no trailing N
 
 ## Using the device
 
-Select an app with the knob, then press Enter or F1. F2 rescans the card. The first launch compiles the app on the device. Later launches use the cached result while the module and runtime match. Return from `kc_main` or call the SDK exit function to finish. F5 exits the app, and holding physical Shift for five seconds also works when the app is unresponsive.
+Select an app with the knob, then press Enter or F1. F2 rescans the card. On first launch of an uncached app, the host asks whether to compile optimized native code (cached for future launches) or run directly via the Fast Interpreter. Return from `kc_main` or call the SDK exit function to finish. While the app is running, the entire bottom FN area and F1–F5 keys belong to the app; holding physical Shift for five seconds always forces exit.
 
 | API group | What an app can do |
 |---|---|
 | System and input | Read the board type, display dimensions, monotonic milliseconds, key codes and signed knob movement. |
-| Display | Write UTF-8 console text or submit RGB565 rectangles to an 800 × 400 surface. |
+| Display | Write UTF-8 console text or submit RGB565 rectangles to an 800 × 454 surface (including the bottom FN bar area). |
 | Receiver | Configure tuning, span, bandwidth, port and demodulation. Read FFT bins, integer I/Q pairs, decoded PCM, digital status text, ADS-B targets and GPS fixes when available. Release the receiver when finished. |
 | Signal source | Configure CW, AM, FM, PM or IQ. Read back readiness, level and gate state. Load an IQ slice or choose a supported FM data source. Enable output explicitly after checking readiness. |
 | Audio | Open the speaker, built-in microphone or hand-mic input. Transfer mono float32 PCM at a nominal 32 kHz, up to 2,000 frames per call. Drain playback before closing. |
+| Sensors & clock | Read-only magnetic heading, tilt/accelerometer, magnetometer, barometric pressure, altitude, temperatures (`KC_SENSORS`), and UTC wall-clock + timezone offset (`KC_WALLTIME`). |
+| Sandboxed storage | Isolated per-app persistent directory `apps/data/<app>/` with flat ASCII leaf names, 256 KiB max per file, 32 files / 2 MiB max per app, atomic writes via `kc_sd_lease` off the UI thread, and zero direct filesystem access in the unprivileged Wasm worker. |
+| USB3 debugging | Upload verified WebAssembly v1 `.kcapp` modules (<= 4 MiB), launch/stop inside the standard sandbox, and tail guest `KC_CONSOLE` output (works in graphics mode too) via `ktos-mcp` (`app_upload`, `app_launch`, `app_stop`, `app_console`, or `-app-upload -app-run -app-tail`). |
 
 ABI 1 uses little-endian values. Successful reads return bytes, control calls return zero, and failures return a negative error code. Common results are `-11` for data pending, `-16` for a busy device and `-105` for insufficient buffer space. FFT and the nonblocking IQ read deliver the latest available block. Speaker and microphone share hardware, so close one endpoint before opening another. Named IQ, voice and SSTV assets are single filenames under `apps/assets/`. [C bindings](c/kcapp_client.h) · [Go bindings](go/kcapp.go) · [Rust bindings](rust/src/lib.rs)
 
@@ -68,10 +71,33 @@ For continuous DSP, configure raw IQ and call C `kc_iq_wait`, Go `WaitIQ`, or Ru
 
 To play a software demodulator live, configure raw IQ first, then open the speaker once IQ is arriving. Submit mono PCM at 32 kHz while continuing to consume IQ and retain unwritten audio for retry. Close the speaker and stop the receiver when done.
 
-## Examples and performance
-
-The source tree includes console, receiver and graphics examples, plus six workloads under [c/bench/](c/bench/). To run the supplied SDK ZIP examples, copy its `apps/` directory to the SD card. To generate assets for a source build, use `python c/bench/make_assets.py apps/assets`.
+## Performance and tests
 
 On one KC908, five paired runs gave median AOT times of **202 ms** for 12 million integer updates, **137 ms** for a single-precision FIR and **465 ms** for 128 MiB of logical memory traffic. The display test submitted **4.36 full frames/s**, and the receiver app collected **24.45 FFT frames/s**. The compute example took **54.55 s** to launch cold and **0.24–0.25 s** from cache. The benchmark report describes workloads, reference builds, data delivery and audio results. [Measurements and reproduction](BENCHMARKS.md)
 
-Run `python tests/test_metadata.py` for metadata checks. With the three language toolchains and Node.js installed, `python tests/abi/run.py` builds all three ABI clients and checks the data layouts for all 27 operations.
+Run `python tests/test_metadata.py` for metadata checks, and compile/run `tests/test_apps_dsp.c` for host-side DSP tests. With the three language toolchains and Node.js installed, `python tests/abi/run.py` builds all three ABI clients and checks the data layouts for all 33 operations.
+
+## App Examples
+
+Copy built `.kcapp` modules to `apps/` on the SD card to run them on the KC908 (prebuilt binaries for the three showcase apps are also placed in `dist/kcapps/` in the repository; to generate assets for a source build of `Bench-media`, run `python c/bench/make_assets.py apps/assets` and copy `assets/` alongside the apps).
+
+| Category | App / Package Name | Source Location | Language | Description |
+|---|---|---|---|---|
+| Showcase | Satellite Tracker (`sat_tracker.kcapp`) | [c/apps/sat_tracker.c](c/apps/sat_tracker.c) (`sat_math.h`, `kcapp_gfx.h`) | C | LEO amateur & weather satellite pass predictor with compass/tilt guidance, GPS, live Doppler receiver tuning, and sandboxed QTH persistence (`800 × 454` UI with custom FN bar). |
+| Showcase | ISM Signal Analyzer (`ism_analyzer.kcapp`) | [c/apps/ism_analyzer.c](c/apps/ism_analyzer.c) (`ism_decode.h`, `kcapp_gfx.h`) | C | 433/315/868/915 MHz raw IQ (`kc_iq_wait`) envelope & logic scope, pulse-width histogram, OOK/EV1527/PT2262 decoder, capture freeze, and sandboxed packet logging. |
+| Showcase | Audio / CW / DTMF Scope (`audio_scope.kcapp`) | [c/apps/audio_scope.c](c/apps/audio_scope.c) (`audio_dsp.h`, `kcapp_gfx.h`) | C | Switchable board-mic / hand-mic / FM RX audio input, live time-domain waveform & 8 kHz spectrum, DTMF/CW decoding, speaker test-tone generator, and log export. |
+| Example | `00-C-Hello.kcapp` | [c/examples/hello.c](c/examples/hello.c) | C | Minimal console greeting; press ENTER to exit. |
+| Example | `01-C-Receiver.kcapp` | [c/examples/receiver.c](c/examples/receiver.c) | C | Configures raw RX for FFT and IQ reads, then switches to FM to read decoded PCM. |
+| Example | `02-Go-Display.kcapp` | [go/examples/display/main.go](go/examples/display/main.go) | Go | Draws three RGB565 bars, then switches to console on knob/key input to print board info, key events and elapsed time. |
+| Example | `03-Rust-Decoders.kcapp` | [rust/examples/decoders.rs](rust/examples/decoders.rs) | Rust | Exercises DMR, ADS-B, GPS L1 and DTMB receiver configurations and decoder readouts. |
+| Example | `04-C-Shift-Exit.kcapp` | [c/examples/shift_exit.c](c/examples/shift_exit.c) | C | Spins without polling keys to test the host's 5-second physical SHIFT force-exit escape. |
+| Example | `05-C-Modes.kcapp` | [c/examples/modes.c](c/examples/modes.c) | C | Probes receive configuration return codes across modes 0–18 on the current hardware. |
+| Example | Rust minimal console | [rust/examples/hello.rs](rust/examples/hello.rs) | Rust | Minimal `#![no_std]` console example calling raw `kc.call`; press ENTER to exit. |
+| Benchmark | `Bench-compute.kcapp` | [c/bench/compute.c](c/bench/compute.c) | C | Integer, single-precision FIR and 128 MiB logical memory throughput benchmark. |
+| Benchmark | `Bench-display.kcapp` | [c/bench/display.c](c/bench/display.c) | C | Host call round-trip latency and full-frame RGB565 tile submission rate test. |
+| Benchmark | `Bench-receive.kcapp` | [c/bench/receive.c](c/bench/receive.c) | C | Receiver FFT and IQ waveform throughput measurement. |
+| Benchmark | `Bench-sound.kcapp` | [c/bench/sound.c](c/bench/sound.c) | C | Built-in microphone capture and speaker PCM playback/drain test. |
+| Benchmark | `Bench-media.kcapp` | [c/bench/media.c](c/bench/media.c) | C | Verifies IQ asset loading and FM data-source setup with RF output disabled (requires `apps/assets/`). |
+| Benchmark | `Bench-source.kcapp` | [c/bench/source.c](c/bench/source.c) | C | Configures all five modulations and requests a brief PORT1, 100 MHz, −80 dBm CW pulse on ENTER (**connect a 50 Ω dummy load to PORT1 before running**). |
+
+> All benchmark apps return to the launcher on ENTER; the three showcase apps exit cleanly via their bottom F5 button, and holding physical SHIFT for five seconds always forces exit from any running app.

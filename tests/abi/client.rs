@@ -115,6 +115,38 @@ pub extern "C" fn kc_main() {
     fm_file.asset[0] = b'B';
     assert_eq!(k::source_iq_file(&iq_file), 0);
     assert_eq!(k::source_fm_file(&fm_file), 0);
+    let mut sen = k::Sensors::default();
+    let mut wt = k::WallTime::default();
+    let mut entries = [k::StoreEntry::default(); 2];
+    let mut wpkt = k::StoreWritePacket {
+        header: k::StoreWriteHeader {
+            name: [0; k::STORE_NAME_MAX],
+            offset: 0,
+            size: 3,
+            flags: k::STORE_WRITE_TRUNC,
+            reserved: 0,
+        },
+        data: [0; k::STORE_CHUNK_MAX],
+    };
+    wpkt.header.name[..7].copy_from_slice(b"cfg.bin");
+    wpkt.data[..3].copy_from_slice(b"OK!");
+    let mut rbuf = [0u8; 64];
+    assert!(
+        k::sensors(&mut sen) == 72
+            && sen.flags == 9
+            && sen.heading_deg == 180.5
+            && sen.pressure_pa == 101325.0
+            && k::walltime(&mut wt) == 24
+            && wt.unix_sec == 1764000000
+            && wt.tz_offset_sec == 28800
+            && k::store_list(&mut entries) == 56
+            && entries[0].size == 3
+            && k::store_write(&wpkt) == 0
+            && k::store_read(&mut rbuf, "cfg.bin", 0, 16) == 3
+            && rbuf[0] == b'O'
+            && rbuf[2] == b'!'
+            && k::store_delete("cfg.bin") == 0
+    );
     k::exit()
 }
 #[panic_handler]

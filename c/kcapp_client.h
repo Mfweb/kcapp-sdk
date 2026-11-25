@@ -109,4 +109,61 @@ static inline int32_t kc_adsb(kc_app_aircraft *rows, uint32_t capacity) {
 static inline int32_t kc_demod_text(char *text, uint32_t bytes) {
     return kc_call(KC_DEMOD_TEXT, text, bytes);
 }
+static inline int32_t kc_sensors(kc_app_sensors *out) {
+    return kc_call(KC_SENSORS, out, sizeof(*out));
+}
+static inline int32_t kc_walltime(kc_app_walltime *out) {
+    return kc_call(KC_WALLTIME, out, sizeof(*out));
+}
+typedef union {
+    kc_app_store_read request;
+    uint8_t data[KC_STORE_CHUNK_MAX];
+} kc_store_read_buf;
+typedef struct {
+    kc_app_store_write header;
+    uint8_t data[KC_STORE_CHUNK_MAX];
+} kc_store_write_packet;
+static inline int32_t kc_store_list(kc_app_store_entry *entries, uint32_t capacity) {
+    if (capacity > KC_STORE_MAX_FILES)
+        return -22;
+    return kc_call(KC_STORE_LIST, entries, capacity * sizeof(*entries));
+}
+static inline int32_t kc_store_read(kc_store_read_buf *buf, const char *name, uint32_t offset,
+                                    uint32_t max_bytes) {
+    if (!buf || !name || max_bytes > KC_STORE_CHUNK_MAX)
+        return -22;
+    for (uint32_t i = 0; i < KC_STORE_NAME_MAX; i++)
+        buf->request.name[i] = 0;
+    uint32_t len = 0;
+    while (name[len] && len < KC_STORE_NAME_MAX) {
+        buf->request.name[len] = name[len];
+        len++;
+    }
+    if (!len || len >= KC_STORE_NAME_MAX)
+        return -22;
+    buf->request.offset = offset;
+    buf->request.max_bytes = max_bytes;
+    uint32_t cap = max_bytes < sizeof(kc_app_store_read) ? sizeof(kc_app_store_read) : max_bytes;
+    return kc_call(KC_STORE_READ, buf, cap);
+}
+static inline int32_t kc_store_write(const kc_store_write_packet *packet) {
+    if (!packet || packet->header.size > KC_STORE_CHUNK_MAX)
+        return -22;
+    return kc_call(KC_STORE_WRITE, (void *)packet, sizeof(packet->header) + packet->header.size);
+}
+static inline int32_t kc_store_delete(const char *name) {
+    if (!name)
+        return -22;
+    char buf[KC_STORE_NAME_MAX];
+    for (uint32_t i = 0; i < KC_STORE_NAME_MAX; i++)
+        buf[i] = 0;
+    uint32_t len = 0;
+    while (name[len] && len < KC_STORE_NAME_MAX) {
+        buf[len] = name[len];
+        len++;
+    }
+    if (!len || len >= KC_STORE_NAME_MAX)
+        return -22;
+    return kc_call(KC_STORE_DELETE, buf, sizeof(buf));
+}
 #endif

@@ -43,5 +43,22 @@ func main() {
 	if k.SourceIQFile(&iqFile) != 0 || k.SourceFMFile(&fmFile) != 0 {
 		panic("asset ABI")
 	}
+	var sen k.Sensors
+	var wt k.WallTime
+	var entries [2]k.StoreEntry
+	var wpkt k.StoreWritePacket
+	copy(wpkt.Header.Name[:], "cfg.bin")
+	wpkt.Header.Size = 3
+	wpkt.Header.Flags = k.StoreWriteTrunc
+	copy(wpkt.Data[:], "OK!")
+	var rbuf [64]byte
+	if k.ReadSensors(&sen) != 72 || sen.Flags != 9 || sen.HeadingDeg != 180.5 || sen.PressurePa != 101325.0 ||
+		k.ReadWallTime(&wt) != 24 || wt.UnixSec != 1764000000 || wt.TZOffsetSec != 28800 ||
+		k.StoreList(entries[:]) != 56 || entries[0].Size != 3 ||
+		k.StoreWrite(&wpkt) != 0 ||
+		k.StoreRead(rbuf[:], "cfg.bin", 0, 16) != 3 || rbuf[0] != 'O' || rbuf[2] != '!' ||
+		k.StoreDelete("cfg.bin") != 0 {
+		panic("store/sensor/time ABI")
+	}
 	k.Exit()
 }

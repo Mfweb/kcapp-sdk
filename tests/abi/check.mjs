@@ -40,6 +40,41 @@ for (const file of process.argv.slice(2)) {
             case 22: assert.equal(size,4); assert.equal(v.getUint32(0,true),2); return 0;
             case 23: assert.equal(size,4); assert.equal(v.getFloat32(0,true),0.25); return 0;
             case 24: assert.equal(size,4); v.setFloat32(0,-0.125,true); return 4;
+            case 28:
+                assert.equal(size, 72);
+                v.setUint32(0, 9, true);
+                v.setFloat32(16, 180.5, true);
+                v.setFloat32(28, 101325.0, true);
+                return 72;
+            case 29:
+                assert.equal(size, 24);
+                v.setBigInt64(0, 1764000000n, true);
+                v.setInt32(12, 28800, true);
+                v.setUint32(16, 3, true);
+                return 24;
+            case 30:
+                assert.equal(size, 112);
+                bytes.set(new TextEncoder().encode("cfg.bin\0"), 0);
+                v.setUint32(48, 3, true);
+                return 56;
+            case 31:
+                assert.equal(size, 56);
+                assert.equal(new TextDecoder().decode(bytes.subarray(0, 7)), "cfg.bin");
+                assert.equal(v.getUint32(48, true), 0);
+                assert.equal(v.getUint32(52, true), 16);
+                bytes.set(new TextEncoder().encode("OK!"), 0);
+                return 3;
+            case 32:
+                assert.equal(size, 67);
+                assert.equal(new TextDecoder().decode(bytes.subarray(0, 7)), "cfg.bin");
+                assert.equal(v.getUint32(52, true), 3);
+                assert.equal(v.getUint32(56, true), 1);
+                assert.equal(new TextDecoder().decode(bytes.subarray(64, 67)), "OK!");
+                return 0;
+            case 33:
+                assert.equal(size, 48);
+                assert.equal(new TextDecoder().decode(bytes.subarray(0, 7)), "cfg.bin");
+                return 0;
             case 14: assert.equal(size,0); throw exited;
             default: assert.fail("unexpected operation "+op);
             }
@@ -47,6 +82,6 @@ for (const file of process.argv.slice(2)) {
     }});
     try { instance.exports.kc_main(); assert.fail("guest returned before Exit"); }
     catch (err) { if (err !== exited) throw err; }
-    assert.deepEqual(seen, [1,2,3,4,5,6,7,8,9,10,27,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,20,21,14]);
-    console.log(file + " PASS (27 ABI calls)");
+    assert.deepEqual(seen, [1,2,3,4,5,6,7,8,9,10,27,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,20,21,28,29,30,32,31,33,14]);
+    console.log(file + " PASS (33 ABI calls)");
 }

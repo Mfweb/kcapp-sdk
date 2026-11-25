@@ -30,9 +30,15 @@ enum kc_app_op {
     KC_MIC_READ,
     KC_SOUND_CLOSE,
     KC_SOUND_DRAIN,
-    KC_IQ_WAIT
+    KC_IQ_WAIT,
+    KC_SENSORS,
+    KC_WALLTIME,
+    KC_STORE_LIST,
+    KC_STORE_READ,
+    KC_STORE_WRITE,
+    KC_STORE_DELETE
 };
-enum { KC_WIDTH = 800, KC_HEIGHT = 400, KC_PACKET_MAX = 32768 };
+enum { KC_WIDTH = 800, KC_HEIGHT = 454, KC_PACKET_MAX = 32768 };
 typedef struct {
     uint32_t abi, width, height, board;
 } kc_app_info;
@@ -111,10 +117,60 @@ enum {
     KC_SOUND_RATE = 32000,
     KC_SOUND_MAX_FRAMES = 2000
 };
+enum {
+    KC_SENSOR_HEADING = 1,
+    KC_SENSOR_TILT = 2,
+    KC_SENSOR_MAG = 4,
+    KC_SENSOR_ENV = 8,
+    KC_SENSOR_THERMAL = 16
+};
+/* Read-only attitude and environment telemetry from the UI host. */
+typedef struct {
+    uint32_t flags, attitude_age_ms, env_age_ms, reserved;
+    float heading_deg, pitch_deg, roll_deg;
+    float pressure_pa, altitude_m, env_temp_c, cpu_temp_c, rfic_temp_c;
+    float accel_g[3];
+    float mag_ut[3];
+} kc_app_sensors;
+enum {
+    KC_TIME_VALID = 1,
+    KC_TIME_TZ_VALID = 2,
+    KC_TIME_GPS_LOCKED = 4
+};
+/* Read-only UTC wall clock and configured local timezone offset. */
+typedef struct {
+    int64_t unix_sec;
+    uint32_t nsec;
+    int32_t tz_offset_sec;
+    uint32_t flags, reserved;
+} kc_app_walltime;
+/* Sandboxed per-app persistent storage under SD apps/data/<app>/. Flat leaf names only. */
+enum {
+    KC_STORE_NAME_MAX = 48,
+    KC_STORE_MAX_FILES = 32,
+    KC_STORE_FILE_MAX = 262144,
+    KC_STORE_QUOTA_MAX = 2097152,
+    KC_STORE_CHUNK_MAX = 16384,
+    KC_STORE_WRITE_TRUNC = 1,
+    KC_STORE_WRITE_APPEND = 2
+};
+typedef struct {
+    char name[KC_STORE_NAME_MAX];
+    uint32_t size, mtime_sec;
+} kc_app_store_entry;
+typedef struct {
+    char name[KC_STORE_NAME_MAX];
+    uint32_t offset, max_bytes;
+} kc_app_store_read;
+typedef struct {
+    char name[KC_STORE_NAME_MAX];
+    uint32_t offset, size, flags, reserved;
+} kc_app_store_write;
 static inline int kc_app_writes(unsigned op) {
     return op == KC_CONSOLE || op == KC_SCREEN || op == KC_PIXELS || op == KC_RX_CONFIG ||
            op == KC_SOURCE_CONFIG || op == KC_SOURCE_OUTPUT || op == KC_SOURCE_IQ_SLICE ||
-           op == KC_SOURCE_FM_DATA || op == KC_SOUND_OPEN || op == KC_SPEAKER_WRITE;
+           op == KC_SOURCE_FM_DATA || op == KC_SOUND_OPEN || op == KC_SPEAKER_WRITE ||
+           op == KC_STORE_READ || op == KC_STORE_WRITE || op == KC_STORE_DELETE;
 }
 /* KC_SCREEN payload is uint32_t: 0 text, 1 RGB565. KC_KEY knob code = 0x10000 + index. */
 #ifdef __wasm__

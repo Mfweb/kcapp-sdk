@@ -32,5 +32,18 @@ KC_MAIN void kc_main(void) {
     kc_app_iq_file iq_file={.asset="A"};
     kc_app_fm_file fm_file={.asset="B"};
     if (kc_source_iq_file(&iq_file) || kc_source_fm_file(&fm_file)) __builtin_trap();
+    kc_app_sensors sen = {0};
+    kc_app_walltime wt = {0};
+    kc_app_store_entry entries[2];
+    static kc_store_read_buf rbuf;
+    static kc_store_write_packet wpkt = {.header = {.name = "cfg.bin", .size = 3, .flags = KC_STORE_WRITE_TRUNC},
+                                         .data = {'O', 'K', '!'}};
+    if (kc_sensors(&sen) != 72 || sen.flags != 9 || sen.heading_deg != 180.5f || sen.pressure_pa != 101325.0f ||
+        kc_walltime(&wt) != 24 || wt.unix_sec != 1764000000ll || wt.tz_offset_sec != 28800 ||
+        kc_store_list(entries, 2) != 56 || entries[0].size != 3 ||
+        kc_store_write(&wpkt) != 0 ||
+        kc_store_read(&rbuf, "cfg.bin", 0, 16) != 3 || rbuf.data[0] != 'O' || rbuf.data[2] != '!' ||
+        kc_store_delete("cfg.bin") != 0)
+        __builtin_trap();
     kc_exit();
 }

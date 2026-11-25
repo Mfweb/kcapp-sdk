@@ -12,10 +12,13 @@ FILES = (
     "c/bench/report.h", "c/bench/compute.c", "c/bench/display.c", "c/bench/receive.c",
     "c/bench/media.c", "c/bench/make_assets.py", "c/bench/sound.c", "c/bench/source.c",
     "c/kcapp.h", "c/kcapp_client.h", "c/kcapp_lvgl.h", "c/examples/hello.c",
-    "c/examples/receiver.c", "c/examples/modes.c", "c/examples/shift_exit.c", "go/go.mod",
+    "c/examples/receiver.c", "c/examples/modes.c", "c/examples/shift_exit.c",
+    "c/apps/kcapp_gfx.h", "c/apps/sat_math.h", "c/apps/sat_tracker.c",
+    "c/apps/ism_decode.h", "c/apps/ism_analyzer.c",
+    "c/apps/audio_dsp.h", "c/apps/audio_scope.c", "go/go.mod",
     "go/kcapp.go", "go/build_app.py", "go/examples/display/main.go",
     "rust/Cargo.toml", "rust/Cargo.lock", "rust/src/lib.rs", "rust/examples/decoders.rs", "rust/examples/hello.rs",
-    "tests/test_metadata.py", "tests/abi/run.py", "tests/abi/check.mjs",
+    "tests/test_metadata.py", "tests/test_apps_dsp.c", "tests/abi/run.py", "tests/abi/check.mjs",
     "tests/abi/client.c", "tests/abi/client.rs", "tests/abi/go/go.mod", "tests/abi/go/main.go",
 )
 EXAMPLES = (

@@ -4,7 +4,7 @@
 use core::{mem::size_of, ptr};
 
 pub const WIDTH: usize = 800;
-pub const HEIGHT: usize = 400;
+pub const HEIGHT: usize = 454;
 pub const AGAIN: i32 = -11;
 pub const PACKET_MAX: usize = 32768;
 #[link(wasm_import_module = "kc")]
@@ -285,6 +285,152 @@ pub fn sound_drain() -> i32 {
 }
 pub fn demod_text(out: &mut [u8]) -> i32 {
     unsafe { call(15, out.as_mut_ptr(), out.len() as u32) }
+}
+pub const SENSOR_HEADING: u32 = 1;
+pub const SENSOR_TILT: u32 = 2;
+pub const SENSOR_MAG: u32 = 4;
+pub const SENSOR_ENV: u32 = 8;
+pub const SENSOR_THERMAL: u32 = 16;
+
+pub const TIME_VALID: u32 = 1;
+pub const TIME_TZ_VALID: u32 = 2;
+pub const TIME_GPS_LOCKED: u32 = 4;
+
+pub const STORE_NAME_MAX: usize = 48;
+pub const STORE_MAX_FILES: usize = 32;
+pub const STORE_FILE_MAX: usize = 262144;
+pub const STORE_QUOTA_MAX: usize = 2097152;
+pub const STORE_CHUNK_MAX: usize = 16384;
+pub const STORE_WRITE_TRUNC: u32 = 1;
+pub const STORE_WRITE_APPEND: u32 = 2;
+
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct Sensors {
+    pub flags: u32,
+    pub attitude_age_ms: u32,
+    pub env_age_ms: u32,
+    pub reserved: u32,
+    pub heading_deg: f32,
+    pub pitch_deg: f32,
+    pub roll_deg: f32,
+    pub pressure_pa: f32,
+    pub altitude_m: f32,
+    pub env_temp_c: f32,
+    pub cpu_temp_c: f32,
+    pub rfic_temp_c: f32,
+    pub accel_g: [f32; 3],
+    pub mag_ut: [f32; 3],
+}
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct WallTime {
+    pub unix_sec: i64,
+    pub nsec: u32,
+    pub tz_offset_sec: i32,
+    pub flags: u32,
+    pub reserved: u32,
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct StoreEntry {
+    pub name: [u8; STORE_NAME_MAX],
+    pub size: u32,
+    pub mtime_sec: u32,
+}
+impl Default for StoreEntry {
+    fn default() -> Self {
+        Self {
+            name: [0; STORE_NAME_MAX],
+            size: 0,
+            mtime_sec: 0,
+        }
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct StoreReadRequest {
+    pub name: [u8; STORE_NAME_MAX],
+    pub offset: u32,
+    pub max_bytes: u32,
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct StoreWriteHeader {
+    pub name: [u8; STORE_NAME_MAX],
+    pub offset: u32,
+    pub size: u32,
+    pub flags: u32,
+    pub reserved: u32,
+}
+#[repr(C)]
+pub struct StoreWritePacket {
+    pub header: StoreWriteHeader,
+    pub data: [u8; STORE_CHUNK_MAX],
+}
+pub fn sensors(out: &mut Sensors) -> i32 {
+    read(28, out)
+}
+pub fn walltime(out: &mut WallTime) -> i32 {
+    read(29, out)
+}
+pub fn store_list(out: &mut [StoreEntry]) -> i32 {
+    if out.len() > STORE_MAX_FILES {
+        return -22;
+    }
+    unsafe {
+        call(
+            30,
+            out.as_mut_ptr().cast(),
+            core::mem::size_of_val(out) as u32,
+        )
+    }
+}
+pub fn store_read(buf: &mut [u8], name: &str, offset: u32, max_bytes: u32) -> i32 {
+    let nb = name.as_bytes();
+    if nb.is_empty() || nb.len() >= STORE_NAME_MAX || (max_bytes as usize) > STORE_CHUNK_MAX {
+        return -22;
+    }
+    let req_size = size_of::<StoreReadRequest>();
+    let cap = if (max_bytes as usize) < req_size {
+        req_size
+    } else {
+        max_bytes as usize
+    };
+    if buf.len() < cap {
+        return -22;
+    }
+    let mut req = StoreReadRequest {
+        name: [0; STORE_NAME_MAX],
+        offset,
+        max_bytes,
+    };
+    req.name[..nb.len()].copy_from_slice(nb);
+    unsafe {
+        ptr::write_unaligned(buf.as_mut_ptr().cast::<StoreReadRequest>(), req);
+        call(31, buf.as_mut_ptr(), cap as u32)
+    }
+}
+pub fn store_write(packet: &StoreWritePacket) -> i32 {
+    if (packet.header.size as usize) > STORE_CHUNK_MAX {
+        return -22;
+    }
+    unsafe {
+        call(
+            32,
+            ptr::from_ref(packet).cast::<u8>().cast_mut(),
+            (size_of::<StoreWriteHeader>() + packet.header.size as usize) as u32,
+        )
+    }
+}
+pub fn store_delete(name: &str) -> i32 {
+    let nb = name.as_bytes();
+    if nb.is_empty() || nb.len() >= STORE_NAME_MAX {
+        return -22;
+    }
+    let mut buf = [0u8; STORE_NAME_MAX];
+    buf[..nb.len()].copy_from_slice(nb);
+    unsafe { call(33, buf.as_mut_ptr(), STORE_NAME_MAX as u32) }
 }
 pub fn exit() -> ! {
     unsafe {

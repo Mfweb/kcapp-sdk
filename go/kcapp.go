@@ -9,7 +9,7 @@ func host(op int32, addr unsafe.Pointer, size uint32) int32
 
 const (
 	Width     = 800
-	Height    = 400
+	Height    = 454
 	PacketMax = 32768
 	Again     = -11
 )
@@ -154,4 +154,100 @@ func MicRead(p []float32) int32      { return samples(24, p) }
 func SoundClose() int32              { return host(25, nil, 0) }
 func SoundDrain() int32              { return host(26, nil, 0) }
 func DemodText(out []byte) int32     { return bytesCall(15, out) }
+
+const (
+	SensorHeading = 1
+	SensorTilt    = 2
+	SensorMag     = 4
+	SensorEnv     = 8
+	SensorThermal = 16
+
+	TimeValid     = 1
+	TimeTZValid   = 2
+	TimeGPSLocked = 4
+
+	StoreNameMax    = 48
+	StoreMaxFiles   = 32
+	StoreFileMax    = 262144
+	StoreQuotaMax   = 2097152
+	StoreChunkMax   = 16384
+	StoreWriteTrunc = 1
+	StoreWriteAppend = 2
+)
+
+type Sensors struct {
+	Flags, AttitudeAgeMs, EnvAgeMs, Reserved                    uint32
+	HeadingDeg, PitchDeg, RollDeg                               float32
+	PressurePa, AltitudeM, EnvTempC, CPUTempC, RFICTempC        float32
+	AccelG                                                      [3]float32
+	MagUT                                                       [3]float32
+}
+type WallTime struct {
+	UnixSec     int64
+	Nsec        uint32
+	TZOffsetSec int32
+	Flags       uint32
+	Reserved    uint32
+}
+type StoreEntry struct {
+	Name     [StoreNameMax]byte
+	Size     uint32
+	MtimeSec uint32
+}
+type StoreReadRequest struct {
+	Name     [StoreNameMax]byte
+	Offset   uint32
+	MaxBytes uint32
+}
+type StoreWriteHeader struct {
+	Name     [StoreNameMax]byte
+	Offset   uint32
+	Size     uint32
+	Flags    uint32
+	Reserved uint32
+}
+type StoreWritePacket struct {
+	Header StoreWriteHeader
+	Data   [StoreChunkMax]byte
+}
+
+func ReadSensors(out *Sensors) int32   { return fixed(28, out) }
+func ReadWallTime(out *WallTime) int32 { return fixed(29, out) }
+func StoreList(out []StoreEntry) int32 {
+	if len(out) > StoreMaxFiles {
+		return -22
+	}
+	return host(30, unsafe.Pointer(unsafe.SliceData(out)), uint32(len(out))*uint32(unsafe.Sizeof(StoreEntry{})))
+}
+func StoreRead(buf []byte, name string, offset, maxBytes uint32) int32 {
+	if len(name) == 0 || len(name) >= StoreNameMax || maxBytes > StoreChunkMax {
+		return -22
+	}
+	reqSize := uint32(unsafe.Sizeof(StoreReadRequest{}))
+	capBytes := maxBytes
+	if capBytes < reqSize {
+		capBytes = reqSize
+	}
+	if uint32(len(buf)) < capBytes {
+		return -22
+	}
+	req := StoreReadRequest{Offset: offset, MaxBytes: maxBytes}
+	copy(req.Name[:], name)
+	*(*StoreReadRequest)(unsafe.Pointer(unsafe.SliceData(buf))) = req
+	return host(31, unsafe.Pointer(unsafe.SliceData(buf)), capBytes)
+}
+func StoreWrite(p *StoreWritePacket) int32 {
+	if p == nil || p.Header.Size > StoreChunkMax {
+		return -22
+	}
+	return host(32, unsafe.Pointer(p), uint32(unsafe.Sizeof(p.Header))+p.Header.Size)
+}
+func StoreDelete(name string) int32 {
+	if len(name) == 0 || len(name) >= StoreNameMax {
+		return -22
+	}
+	var buf [StoreNameMax]byte
+	copy(buf[:], name)
+	return host(33, unsafe.Pointer(&buf[0]), StoreNameMax)
+}
 func Exit()                          { host(14, nil, 0); panic("KC_EXIT returned") }
