@@ -58,7 +58,7 @@ Select an app with the knob, then press Enter or F1. F2 rescans the card. On fir
 |---|---|
 | System and input | Read the board type, display dimensions, monotonic milliseconds, key codes and signed knob movement. |
 | Display | Write UTF-8 console text or submit RGB565 rectangles to an 800 × 454 surface (including the bottom FN bar area). |
-| Receiver | Configure tuning, span, bandwidth, port and demodulation. Read FFT bins, integer I/Q pairs, decoded PCM, digital status text, ADS-B targets and GPS fixes when available. Release the receiver when finished. |
+| Receiver | Configure tuning, span, bandwidth, port and demodulation (including DRM30/DRM+ `demod=19`). Read FFT bins, integer I/Q pairs, decoded PCM, digital status text, ADS-B targets, GPS fixes and DRM status/services/text/configuration (`KC_DRM_*`) when available. Release the receiver when finished. |
 | Signal source | Configure CW, AM, FM, PM or IQ. Read back readiness, level and gate state. Load an IQ slice or choose a supported FM data source. Enable output explicitly after checking readiness. |
 | Audio | Open the speaker, built-in microphone or hand-mic input. Transfer mono float32 PCM at a nominal 32 kHz, up to 2,000 frames per call. Drain playback before closing. |
 | Sensors & clock | Read-only magnetic heading, tilt/accelerometer, magnetometer, barometric pressure, altitude, temperatures (`KC_SENSORS`), and UTC wall-clock + timezone offset (`KC_WALLTIME`). |
@@ -75,7 +75,7 @@ To play a software demodulator live, configure raw IQ first, then open the speak
 
 On one KC908, five paired runs gave median AOT times of **202 ms** for 12 million integer updates, **137 ms** for a single-precision FIR and **465 ms** for 128 MiB of logical memory traffic. The display test submitted **4.36 full frames/s**, and the receiver app collected **24.45 FFT frames/s**. The compute example took **54.55 s** to launch cold and **0.24–0.25 s** from cache. The benchmark report describes workloads, reference builds, data delivery and audio results. [Measurements and reproduction](BENCHMARKS.md)
 
-Run `python tests/test_metadata.py` for metadata checks, and compile/run `tests/test_apps_dsp.c` for host-side DSP tests. With the three language toolchains and Node.js installed, `python tests/abi/run.py` builds all three ABI clients and checks the data layouts for all 33 operations.
+Run `python tests/test_metadata.py` for metadata checks, and compile/run `tests/test_apps_dsp.c` for host-side DSP tests. With the three language toolchains and Node.js installed, `python tests/abi/run.py` builds all three ABI clients and checks the data layouts for all 37 operations.
 
 ## App Examples
 
@@ -89,9 +89,9 @@ Copy built `.kcapp` modules to `apps/` on the SD card to run them on the KC908 (
 | Example | `00-C-Hello.kcapp` | [c/examples/hello.c](c/examples/hello.c) | C | Minimal console greeting; press ENTER to exit. |
 | Example | `01-C-Receiver.kcapp` | [c/examples/receiver.c](c/examples/receiver.c) | C | Configures raw RX for FFT and IQ reads, then switches to FM to read decoded PCM. |
 | Example | `02-Go-Display.kcapp` | [go/examples/display/main.go](go/examples/display/main.go) | Go | Draws three RGB565 bars, then switches to console on knob/key input to print board info, key events and elapsed time. |
-| Example | `03-Rust-Decoders.kcapp` | [rust/examples/decoders.rs](rust/examples/decoders.rs) | Rust | Exercises DMR, ADS-B, GPS L1 and DTMB receiver configurations and decoder readouts. |
+| Example | `03-Rust-Decoders.kcapp` | [rust/examples/decoders.rs](rust/examples/decoders.rs) | Rust | Exercises DMR, ADS-B, GPS L1, DTMB and DRM receiver configurations and decoder readouts. |
 | Example | `04-C-Shift-Exit.kcapp` | [c/examples/shift_exit.c](c/examples/shift_exit.c) | C | Spins without polling keys to test the host's 5-second physical SHIFT force-exit escape. |
-| Example | `05-C-Modes.kcapp` | [c/examples/modes.c](c/examples/modes.c) | C | Probes receive configuration return codes across modes 0–18 on the current hardware. |
+| Example | `05-C-Modes.kcapp` | [c/examples/modes.c](c/examples/modes.c) | C | Probes receive configuration return codes across modes 0–19 on the current hardware. |
 | Example | Rust minimal console | [rust/examples/hello.rs](rust/examples/hello.rs) | Rust | Minimal `#![no_std]` console example calling raw `kc.call`; press ENTER to exit. |
 | Benchmark | `Bench-compute.kcapp` | [c/bench/compute.c](c/bench/compute.c) | C | Integer, single-precision FIR and 128 MiB logical memory throughput benchmark. |
 | Benchmark | `Bench-display.kcapp` | [c/bench/display.c](c/bench/display.c) | C | Host call round-trip latency and full-frame RGB565 tile submission rate test. |

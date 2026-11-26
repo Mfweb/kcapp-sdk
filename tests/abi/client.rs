@@ -150,6 +150,33 @@ pub extern "C" fn kc_main() {
             && rbuf[2] == b'!'
             && k::store_delete("cfg.bin") == 0
     );
+    let mut drm_st = k::DrmStatus::default();
+    let mut drm_svcs = [k::DrmService::default(); 2];
+    let mut drm_txt = k::DrmText::default();
+    let drm_cfg = k::DrmConfig {
+        mask: k::DRM_CFG_SERVICE | k::DRM_CFG_PROFILE | k::DRM_CFG_STEREO | k::DRM_CFG_IQ_INVERT,
+        service_index: 1,
+        profile_mode: k::DRM_PROFILE_DRM30_20K,
+        stereo_enable: 1,
+        iq_invert_mode: k::DRM_IQ_INVERT,
+    };
+    assert!(
+        k::drm_status(&mut drm_st) == 88
+            && drm_st.state == 3
+            && drm_st.lock_flags == 63
+            && drm_st.snr_db_x10 == 195
+            && drm_st.cfo_hz_x10 == -125
+            && drm_st.tuned_hz == 9650000
+            && k::drm_services(&mut drm_svcs) == 52
+            && drm_svcs[0].service_id == 0x123456
+            && drm_svcs[0].bitrate_100bps == 212
+            && drm_svcs[0].label[0] == b'C'
+            && k::drm_text(&mut drm_txt) == 140
+            && drm_txt.text_rev == 4
+            && drm_txt.flags == 1
+            && drm_txt.text[0] == b'D'
+            && k::drm_config(&drm_cfg) == 0
+    );
     k::exit()
 }
 #[panic_handler]

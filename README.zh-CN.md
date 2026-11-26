@@ -15,7 +15,7 @@ clang --target=wasm32-unknown-unknown -Oz -nostdlib -Wl,--no-entry -Ic c/example
 clang --target=wasm32-unknown-unknown -Oz -nostdlib -Wl,--no-entry -Ic c/examples/shift_exit.c -o shift-exit.kcapp
 ```
 
-`c/examples/modes.c` 可用同一条 C 命令构建，逐项显示本机对 0–18 各模式的配置返回值。`c/examples/receiver.c` 依次获取 FFT、IQ 和 FM 音频。
+`c/examples/modes.c` 可用同一条 C 命令构建，逐项显示本机对 0–19 各模式的配置返回值。`c/examples/receiver.c` 依次获取 FFT、IQ 和 FM 音频。
 
 ## Go
 
@@ -83,6 +83,7 @@ python app_name.py my.kcapp --author ""
 | 只读传感器（指南针、倾角、气压、海拔、温度） | kc_sensors | ReadSensors | sensors |
 | 只读墙钟（UTC 时间戳与本地时区偏移） | kc_walltime | ReadWallTime | walltime |
 | 沙盒持久化目录列表 / 读 / 原子写 / 删除 | kc_store_list / kc_store_read / kc_store_write / kc_store_delete | StoreList / StoreRead / StoreWrite / StoreDelete | store_list / store_read / store_write / store_delete |
+| DRM30 / DRM+ 状态、节目列表、文本与配置 | kc_drm_status / kc_drm_services / kc_drm_text / kc_drm_config | ReadDRMStatus / ReadDRMServices / ReadDRMText / DRMConfigure | drm_status / drm_services / drm_text / drm_config |
 
 ## 传感器、墙钟与沙盒持久化存储
 
@@ -103,7 +104,7 @@ ktos-mcp.exe -app-stop
 
 连续解调时可循环调用 `kc_iq_wait`、`WaitIQ` 或 `wait_iq`。第一次调用开始订阅。队列有数据时立即返回最早的一块，队列为空时等待数据到达，约 250 ms 超时返回 `-11`。队列最多容纳 128 块，满时丢弃最早的一块。可用连续的 32 位无符号序号检查缺口，缓冲时长取决于实际每块采样数和采样率。重新调谐会清空队列。该接口需要支持缓冲 IQ 的固件。
 
-射频频率、跨度、低通、RBW、带宽均以 Hz 为单位，端口取 1 或 2。解调模式 0 为原始 IQ，1–6 依次为 FM、AM、USB、LSB、CW、IQ，7–15 为 dPMR、DMR、PDT、NXDN-D、NXDN-VD、P25P1、YSF、D-STAR、TETRA，16 为 ADS-B，17 为 GPS L1。GPS 中心频率为 1575420000 Hz。可用模式取决于设备能力。FFT 用 `header.count` 截取，IQ 和音频用头部的 `count` 与 `rate`；ADS-B 成功返回 0 表示当前目标列表为空。GPS 经纬度单位为 10⁻⁷ 度，ADS-B 经纬度单位为 10⁻⁵ 度。应用可返回或主动调用退出函数；运行期间底部 FN 区域与 F1–F5 按键全部交由应用使用，宿主仅保留长按物理 SHIFT 5 秒强制退出。
+射频频率、跨度、低通、RBW、带宽均以 Hz 为单位，端口取 1 或 2。解调模式 0 为原始 IQ，1–6 依次为 FM、AM、USB、LSB、CW、IQ，7–15 为 dPMR、DMR、PDT、NXDN-D、NXDN-VD、P25P1、YSF、D-STAR、TETRA，16 为 ADS-B，17 为 GPS L1，19 为 DRM（DRM30 / DRM+）。GPS 中心频率为 1575420000 Hz；DRM 模式下可使用 `bandwidth` 0（自动）、10000（DRM30 10 kHz）、20000（DRM30 20 kHz）或 100000（DRM+ 100 kHz），并通过 `KC_DRM_*` 读取锁相/SNR/节目/文本或切换节目与解调参数。可用模式取决于设备能力。FFT 用 `header.count` 截取，IQ 和音频用头部的 `count` 与 `rate`；ADS-B 成功返回 0 表示当前目标列表为空。GPS 经纬度单位为 10⁻⁷ 度，ADS-B 经纬度单位为 10⁻⁵ 度。应用可返回或主动调用退出函数；运行期间底部 FN 区域与 F1–F5 按键全部交由应用使用，宿主仅保留长按物理 SHIFT 5 秒强制退出。
 
 ## 信号源
 
@@ -131,9 +132,9 @@ SDK 源码树包含功能演示应用、三语言基础示例以及实机性能/
 | 基础示例 | `00-C-Hello.kcapp` | [c/examples/hello.c](c/examples/hello.c) | C | 最小控制台问候示例，按 ENTER 退出。 |
 | 基础示例 | `01-C-Receiver.kcapp` | [c/examples/receiver.c](c/examples/receiver.c) | C | 接收机接口示例：依次配置并读取原始 FFT、IQ 与 FM 解调 PCM。 |
 | 基础示例 | `02-Go-Display.kcapp` | [go/examples/display/main.go](go/examples/display/main.go) | Go | 图形与输入示例：绘制红绿蓝 RGB565 色块，旋钮或按键切回控制台打印板型、事件与耗时。 |
-| 基础示例 | `03-Rust-Decoders.kcapp` | [rust/examples/decoders.rs](rust/examples/decoders.rs) | Rust | 数字解调器示例：依次验证 DMR、ADS-B、GPS L1 与 DTMB 配置及状态/数据读取。 |
+| 基础示例 | `03-Rust-Decoders.kcapp` | [rust/examples/decoders.rs](rust/examples/decoders.rs) | Rust | 数字解调器示例：依次验证 DMR、ADS-B、GPS L1、DTMB 与 DRM 配置及状态/数据读取。 |
 | 基础示例 | `04-C-Shift-Exit.kcapp` | [c/examples/shift_exit.c](c/examples/shift_exit.c) | C | 死循环不响应常规按键，用于验证长按物理 SHIFT 5 秒宿主强制退出机制。 |
-| 基础示例 | `05-C-Modes.kcapp` | [c/examples/modes.c](c/examples/modes.c) | C | 逐项探测本机对 0–18 全部接收解调模式的配置返回值。 |
+| 基础示例 | `05-C-Modes.kcapp` | [c/examples/modes.c](c/examples/modes.c) | C | 逐项探测本机对 0–19 全部接收解调模式的配置返回值。 |
 | 基础示例 | Rust 最小控制台 | [rust/examples/hello.rs](rust/examples/hello.rs) | Rust | 直接调用底层 `kc.call` 的最小 `#![no_std]` 控制台示例，按 ENTER 退出。 |
 | 实机测试 | `Bench-compute.kcapp` | [c/bench/compute.c](c/bench/compute.c) | C | CPU 整数、单精度 FIR 浮点与 128 MiB 逻辑内存吞吐基准测试。 |
 | 实机测试 | `Bench-display.kcapp` | [c/bench/display.c](c/bench/display.c) | C | 宿主接口往返延迟与 RGB565 全屏分块提交帧率测试。 |

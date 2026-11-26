@@ -173,9 +173,41 @@ const (
 	StoreMaxFiles   = 32
 	StoreFileMax    = 262144
 	StoreQuotaMax   = 2097152
-	StoreChunkMax   = 16384
-	StoreWriteTrunc = 1
+	StoreChunkMax    = 16384
+	StoreWriteTrunc  = 1
 	StoreWriteAppend = 2
+
+	DemodDRM          = 19
+	DRMMaxServices    = 4
+	DRMLabelMax       = 40
+	DRMTextMax        = 132
+	DRMActiveNone     = 0xff
+	DRMSNRInvalid     = -32768
+	DRMLockTime       = 1
+	DRMLockFrame      = 2
+	DRMLockFAC        = 4
+	DRMLockSDC        = 8
+	DRMLockMSC        = 16
+	DRMLockAudio      = 32
+	DRMLockMutedCRC   = 64
+	DRMLockOverload   = 128
+	DRMProfileAuto    = 0
+	DRMProfile30_10K  = 1
+	DRMProfile30_20K  = 2
+	DRMProfileP_100K  = 3
+	DRMIQAuto         = 0
+	DRMIQNormal       = 1
+	DRMIQInvert       = 2
+	DRMSvcAudio       = 1
+	DRMSvcData        = 2
+	DRMSvcHasText     = 4
+	DRMSvcStereo      = 8
+	DRMTextValid      = 1
+	DRMCfgService     = 1
+	DRMCfgProfile     = 2
+	DRMCfgStereo      = 4
+	DRMCfgIQInvert    = 8
+	DRMCfgReset       = 16
 )
 
 type Sensors struct {
@@ -212,6 +244,35 @@ type StoreWriteHeader struct {
 type StoreWritePacket struct {
 	Header StoreWriteHeader
 	Data   [StoreChunkMax]byte
+}
+type DRMStatus struct {
+	State, LockFlags, RobustnessMode, SpectrumOcc   uint8
+	Interleaver, SDCQAM, MSCQAM, ProtectionA        uint8
+	ProtectionB, ProfileMode, ServiceCount, Active  uint8
+	AudioCodec, AudioChannels, Stereo, IQInvert     uint8
+	AudioRateHz, AudioBitrate100bps                 uint16
+	SNRdBx10, DopplerHzx10                          int16
+	CFOHzx10, SROPPMx10                             int32
+	IQSampleRateHz, ServicesRev, TextRev            uint32
+	FACOk, FACErr, SDCOk, SDCErr, MSCOk, MSCErr     uint32
+	AudioFramesOk, AudioUnderruns, IQOverruns       uint32
+	TunedHz                                         uint64
+}
+type DRMService struct {
+	ServiceID                   uint32
+	Flags, Codec, Language, PTY uint8
+	Bitrate100bps, Reserved     uint16
+	Label                       [DRMLabelMax]byte
+}
+type DRMText struct {
+	TextRev             uint32
+	ServiceIndex, Flags uint8
+	Reserved            [2]byte
+	Text                [DRMTextMax]byte
+}
+type DRMConfig struct {
+	Mask                                            uint32
+	ServiceIndex, ProfileMode, StereoEnable, IQMode uint8
 }
 
 func ReadSensors(out *Sensors) int32   { return fixed(28, out) }
@@ -253,4 +314,13 @@ func StoreDelete(name string) int32 {
 	copy(buf[:], name)
 	return host(33, unsafe.Pointer(&buf[0]), StoreNameMax)
 }
-func Exit()                          { host(14, nil, 0); panic("KC_EXIT returned") }
+func ReadDRMStatus(out *DRMStatus) int32 { return fixed(34, out) }
+func ReadDRMServices(out []DRMService) int32 {
+	if len(out) > DRMMaxServices {
+		return -22
+	}
+	return host(35, unsafe.Pointer(unsafe.SliceData(out)), uint32(len(out))*uint32(unsafe.Sizeof(DRMService{})))
+}
+func ReadDRMText(out *DRMText) int32   { return fixed(36, out) }
+func DRMConfigure(cfg *DRMConfig) int32 { return fixed(37, cfg) }
+func Exit()                             { host(14, nil, 0); panic("KC_EXIT returned") }

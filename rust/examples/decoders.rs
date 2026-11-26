@@ -4,7 +4,7 @@
 #![no_std]
 #![no_main]
 use core::fmt::{self, Write};
-use kcapp::{self as kc, Aircraft, Fix, Key, Rx};
+use kcapp::{self as kc, Aircraft, DrmStatus, Fix, Key, Rx};
 
 struct Console;
 impl Write for Console {
@@ -32,12 +32,14 @@ pub extern "C" fn kc_main() {
     };
     let mut rows = [Aircraft::default(); 50];
     let mut fix = Fix::default();
+    let mut drm = DrmStatus::default();
     let mut text = [0u8; 1024];
     for (mode, hz) in [
         (8, 439_000_000),
         (16, 1_090_000_000),
         (17, 1_575_420_000),
         (18, 1_575_420_000),
+        (19, 9_650_000),
     ] {
         rx.demod = mode;
         rx.center = hz;
@@ -53,6 +55,7 @@ pub extern "C" fn kc_main() {
                 let n = match mode {
                     8 => kc::demod_text(&mut text),
                     16 => kc::adsb(&mut rows),
+                    19 => kc::drm_status(&mut drm),
                     _ => kc::gps(&mut fix),
                 };
                 if n > 0 || (n < 0 && n != kc::AGAIN) || now().wrapping_sub(start) >= 6000 {

@@ -50,5 +50,23 @@ KC_MAIN void kc_main(void) {
         kc_store_read(&rbuf, "cfg.bin", 0, 16) != 3 || rbuf.data[0] != 'O' || rbuf.data[2] != '!' ||
         kc_store_delete("cfg.bin") != 0)
         __builtin_trap();
+    kc_app_drm_status drm_st = {0};
+    kc_app_drm_service drm_svcs[2];
+    kc_app_drm_text drm_txt = {0};
+    kc_app_drm_config drm_cfg = {
+        .mask = KC_APP_DRM_CFG_SERVICE | KC_APP_DRM_CFG_PROFILE | KC_APP_DRM_CFG_STEREO |
+                KC_APP_DRM_CFG_IQ_INVERT,
+        .service_index = 1,
+        .profile_mode = KC_APP_DRM_PROFILE_DRM30_20K,
+        .stereo_enable = 1,
+        .iq_invert_mode = KC_APP_DRM_IQ_INVERT,
+    };
+    if (kc_drm_status(&drm_st) != 88 || drm_st.state != 3 || drm_st.lock_flags != 63 ||
+        drm_st.snr_db_x10 != 195 || drm_st.cfo_hz_x10 != -125 || drm_st.tuned_hz != 9650000ull ||
+        kc_drm_services(drm_svcs, 2) != 52 || drm_svcs[0].service_id != 0x123456u ||
+        drm_svcs[0].bitrate_100bps != 212 || drm_svcs[0].label[0] != 'C' ||
+        kc_drm_text(&drm_txt) != 140 || drm_txt.text_rev != 4 || drm_txt.flags != 1 ||
+        drm_txt.text[0] != 'D' || kc_drm_config(&drm_cfg) != 0)
+        __builtin_trap();
     kc_exit();
 }

@@ -41,14 +41,19 @@ enum kc_app_op {
     KC_STORE_LIST,
     KC_STORE_READ,
     KC_STORE_WRITE,
-    KC_STORE_DELETE
+    KC_STORE_DELETE,
+    KC_DRM_STATUS,
+    KC_DRM_SERVICES,
+    KC_DRM_TEXT,
+    KC_DRM_CONFIG
 };
 enum { KC_WIDTH = 800, KC_HEIGHT = 454, KC_PACKET_MAX = 32768 };
 typedef struct {
     uint32_t abi, width, height, board;
 } kc_app_info;
-/* demod 0=raw IQ and FFT, 1..15 receiver modes, 16=ADS-B, 17=GPS L1.
- * center in Hz, span in Hz, RF input port (1/2). */
+/* demod 0=raw IQ and FFT, 1..15 receiver modes, 16=ADS-B, 17=GPS L1, 19=DRM.
+ * center in Hz, span in Hz, RF input port (1/2). For DRM, bandwidth selects
+ * profile: 0=auto, 10000=DRM30 10k, 20000=DRM30 20k, 100000=DRM+ 100k. */
 typedef struct {
     uint64_t center;
     uint32_t span, port, demod, lowpass, rbw, bandwidth;
@@ -171,11 +176,74 @@ typedef struct {
     char name[KC_STORE_NAME_MAX];
     uint32_t offset, size, flags, reserved;
 } kc_app_store_write;
+/* Digital Radio Mondiale (DRM30 / DRM+, demod = 19) telemetry and control. */
+enum {
+    KC_DEMOD_DRM = 19,
+    KC_APP_DRM_MAX_SERVICES = 4,
+    KC_APP_DRM_LABEL_MAX = 40,
+    KC_APP_DRM_TEXT_MAX = 132,
+    KC_APP_DRM_ACTIVE_NONE = 0xff,
+    KC_APP_DRM_SNR_INVALID = -32768,
+    KC_APP_DRM_LOCK_TIME = 1,
+    KC_APP_DRM_LOCK_FRAME = 2,
+    KC_APP_DRM_LOCK_FAC = 4,
+    KC_APP_DRM_LOCK_SDC = 8,
+    KC_APP_DRM_LOCK_MSC = 16,
+    KC_APP_DRM_LOCK_AUDIO = 32,
+    KC_APP_DRM_LOCK_MUTED_CRC = 64,
+    KC_APP_DRM_LOCK_OVERLOAD = 128,
+    KC_APP_DRM_PROFILE_AUTO = 0,
+    KC_APP_DRM_PROFILE_DRM30_10K = 1,
+    KC_APP_DRM_PROFILE_DRM30_20K = 2,
+    KC_APP_DRM_PROFILE_DRMP_100K = 3,
+    KC_APP_DRM_IQ_AUTO = 0,
+    KC_APP_DRM_IQ_NORMAL = 1,
+    KC_APP_DRM_IQ_INVERT = 2,
+    KC_APP_DRM_SVC_AUDIO = 1,
+    KC_APP_DRM_SVC_DATA = 2,
+    KC_APP_DRM_SVC_HAS_TEXT = 4,
+    KC_APP_DRM_SVC_STEREO = 8,
+    KC_APP_DRM_TEXT_VALID = 1,
+    KC_APP_DRM_CFG_SERVICE = 1,
+    KC_APP_DRM_CFG_PROFILE = 2,
+    KC_APP_DRM_CFG_STEREO = 4,
+    KC_APP_DRM_CFG_IQ_INVERT = 8,
+    KC_APP_DRM_CFG_RESET = 16
+};
+typedef struct {
+    uint8_t state, lock_flags, robustness_mode, spectrum_occ;
+    uint8_t interleaver, sdc_qam, msc_qam, protection_a;
+    uint8_t protection_b, profile_mode, service_count, active_service;
+    uint8_t audio_codec, audio_channels, stereo, iq_invert;
+    uint16_t audio_rate_hz, audio_bitrate_100bps;
+    int16_t snr_db_x10, doppler_hz_x10;
+    int32_t cfo_hz_x10, sro_ppm_x10;
+    uint32_t iq_sample_rate_hz, services_rev, text_rev;
+    uint32_t fac_ok, fac_err, sdc_ok, sdc_err, msc_ok, msc_err;
+    uint32_t audio_frames_ok, audio_underruns, iq_overruns;
+    uint64_t tuned_hz;
+} kc_app_drm_status;
+typedef struct {
+    uint32_t service_id;
+    uint8_t flags, codec, language, pty;
+    uint16_t bitrate_100bps, reserved;
+    char label[KC_APP_DRM_LABEL_MAX];
+} kc_app_drm_service;
+typedef struct {
+    uint32_t text_rev;
+    uint8_t service_index, flags, reserved[2];
+    char text[KC_APP_DRM_TEXT_MAX];
+} kc_app_drm_text;
+typedef struct {
+    uint32_t mask;
+    uint8_t service_index, profile_mode, stereo_enable, iq_invert_mode;
+} kc_app_drm_config;
 static inline int kc_app_writes(unsigned op) {
     return op == KC_CONSOLE || op == KC_SCREEN || op == KC_PIXELS || op == KC_RX_CONFIG ||
            op == KC_SOURCE_CONFIG || op == KC_SOURCE_OUTPUT || op == KC_SOURCE_IQ_SLICE ||
            op == KC_SOURCE_FM_DATA || op == KC_SOUND_OPEN || op == KC_SPEAKER_WRITE ||
-           op == KC_STORE_READ || op == KC_STORE_WRITE || op == KC_STORE_DELETE;
+           op == KC_STORE_READ || op == KC_STORE_WRITE || op == KC_STORE_DELETE ||
+           op == KC_DRM_CONFIG;
 }
 /* KC_SCREEN payload is uint32_t: 0 text, 1 RGB565. KC_KEY knob code = 0x10000 + index. */
 #ifdef __wasm__

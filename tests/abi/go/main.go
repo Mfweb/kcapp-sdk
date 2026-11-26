@@ -63,5 +63,23 @@ func main() {
 		k.StoreDelete("cfg.bin") != 0 {
 		panic("store/sensor/time ABI")
 	}
+	var drmSt k.DRMStatus
+	var drmSvcs [2]k.DRMService
+	var drmTxt k.DRMText
+	drmCfg := k.DRMConfig{
+		Mask:         k.DRMCfgService | k.DRMCfgProfile | k.DRMCfgStereo | k.DRMCfgIQInvert,
+		ServiceIndex: 1,
+		ProfileMode:  k.DRMProfile30_20K,
+		StereoEnable: 1,
+		IQMode:       k.DRMIQInvert,
+	}
+	if k.ReadDRMStatus(&drmSt) != 88 || drmSt.State != 3 || drmSt.LockFlags != 63 ||
+		drmSt.SNRdBx10 != 195 || drmSt.CFOHzx10 != -125 || drmSt.TunedHz != 9650000 ||
+		k.ReadDRMServices(drmSvcs[:]) != 52 || drmSvcs[0].ServiceID != 0x123456 ||
+		drmSvcs[0].Bitrate100bps != 212 || drmSvcs[0].Label[0] != 'C' ||
+		k.ReadDRMText(&drmTxt) != 140 || drmTxt.TextRev != 4 || drmTxt.Flags != 1 ||
+		drmTxt.Text[0] != 'D' || k.DRMConfigure(&drmCfg) != 0 {
+		panic("DRM ABI")
+	}
 	k.Exit()
 }

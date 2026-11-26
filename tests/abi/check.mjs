@@ -78,6 +78,33 @@ for (const file of process.argv.slice(2)) {
                 assert.equal(size, 48);
                 assert.equal(new TextDecoder().decode(bytes.subarray(0, 7)), "cfg.bin");
                 return 0;
+            case 34:
+                assert.equal(size, 88);
+                bytes[0] = 3;
+                bytes[1] = 63;
+                v.setInt16(20, 195, true);
+                v.setInt32(24, -125, true);
+                v.setBigUint64(80, 9650000n, true);
+                return 88;
+            case 35:
+                assert.equal(size, 104);
+                v.setUint32(0, 0x123456, true);
+                bytes[4] = 5;
+                v.setUint16(8, 212, true);
+                bytes.set(new TextEncoder().encode("CNR-1\0"), 12);
+                return 52;
+            case 36:
+                assert.equal(size, 140);
+                v.setUint32(0, 4, true);
+                bytes[4] = 0;
+                bytes[5] = 1;
+                bytes.set(new TextEncoder().encode("DRM Live\0"), 8);
+                return 140;
+            case 37:
+                assert.equal(size, 8);
+                assert.equal(v.getUint32(0, true), 15);
+                assert.deepEqual(Array.from(bytes.subarray(4, 8)), [1, 2, 1, 2]);
+                return 0;
             case 14: assert.equal(size,0); throw exited;
             default: assert.fail("unexpected operation "+op);
             }
@@ -85,6 +112,6 @@ for (const file of process.argv.slice(2)) {
     }});
     try { instance.exports.kc_main(); assert.fail("guest returned before Exit"); }
     catch (err) { if (err !== exited) throw err; }
-    assert.deepEqual(seen, [1,2,3,4,5,6,7,8,9,10,27,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,20,21,28,29,30,32,31,33,14]);
-    console.log(file + " PASS (33 ABI calls)");
+    assert.deepEqual(seen, [1,2,3,4,5,6,7,8,9,10,27,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,20,21,28,29,30,32,31,33,34,35,36,37,14]);
+    console.log(file + " PASS (37 ABI calls)");
 }

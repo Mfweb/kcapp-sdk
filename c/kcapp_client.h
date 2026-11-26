@@ -171,4 +171,18 @@ static inline int32_t kc_store_delete(const char *name) {
         return -22;
     return kc_call(KC_STORE_DELETE, buf, sizeof(buf));
 }
+static inline int32_t kc_drm_status(kc_app_drm_status *out) {
+    return kc_call(KC_DRM_STATUS, out, sizeof(*out));
+}
+static inline int32_t kc_drm_services(kc_app_drm_service *rows, uint32_t capacity) {
+    if (capacity > KC_APP_DRM_MAX_SERVICES)
+        return -22;
+    return kc_call(KC_DRM_SERVICES, rows, capacity * sizeof(*rows));
+}
+static inline int32_t kc_drm_text(kc_app_drm_text *out) {
+    return kc_call(KC_DRM_TEXT, out, sizeof(*out));
+}
+static inline int32_t kc_drm_config(const kc_app_drm_config *cfg) {
+    return kc_call(KC_DRM_CONFIG, (void *)cfg, sizeof(*cfg));
+}
 #endif

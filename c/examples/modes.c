@@ -9,7 +9,7 @@
 static void line(unsigned mode, int status) {
     static const char *const names[] = {
         "Raw IQ", "FM",      "AM",    "USB", "LSB",    "CW",    "IQ",    "dPMR",   "DMR", "PDT",
-        "NXDN-D", "NXDN-VD", "P25P1", "YSF", "D-STAR", "TETRA", "ADS-B", "GPS L1", "DTMB"};
+        "NXDN-D", "NXDN-VD", "P25P1", "YSF", "D-STAR", "TETRA", "ADS-B", "GPS L1", "DTMB", "DRM"};
     const char *label = names[mode];
     unsigned len = 0;
     while (label[len])
@@ -17,7 +17,7 @@ static void line(unsigned mode, int status) {
     kc_console(label, len);
     char value[16];
     unsigned end = sizeof(value), i = end;
-    value[--i] = mode % 2 || mode == 18 ? '\n' : '\t';
+    value[--i] = mode % 2 || mode == 19 ? '\n' : '\t';
     uint32_t n = status < 0 ? 0u - (uint32_t)status : (uint32_t)status;
     do {
         value[--i] = '0' + n % 10;
@@ -30,9 +30,9 @@ static void line(unsigned mode, int status) {
 }
 KC_MAIN void kc_main(void) {
     kc_app_rx rx = {.center = 439000000, .span = 200000, .port = 2};
-    for (unsigned m = 0; m <= 18; m++) {
+    for (unsigned m = 0; m <= 19; m++) {
         rx.demod = m;
-        rx.center = m == 16 ? 1090000000u : m == 17 ? 1575420000u : 439000000u;
+        rx.center = m == 16 ? 1090000000u : m == 17 ? 1575420000u : m == 19 ? 9650000u : 439000000u;
         int status = kc_rx_config(&rx);
         if (m == 0 && status == -22) {
             rx.port = 1;

@@ -307,6 +307,38 @@ pub const STORE_CHUNK_MAX: usize = 16384;
 pub const STORE_WRITE_TRUNC: u32 = 1;
 pub const STORE_WRITE_APPEND: u32 = 2;
 
+pub const DEMOD_DRM: u32 = 19;
+pub const DRM_MAX_SERVICES: usize = 4;
+pub const DRM_LABEL_MAX: usize = 40;
+pub const DRM_TEXT_MAX: usize = 132;
+pub const DRM_ACTIVE_NONE: u8 = 0xff;
+pub const DRM_SNR_INVALID: i16 = -32768;
+pub const DRM_LOCK_TIME: u8 = 1;
+pub const DRM_LOCK_FRAME: u8 = 2;
+pub const DRM_LOCK_FAC: u8 = 4;
+pub const DRM_LOCK_SDC: u8 = 8;
+pub const DRM_LOCK_MSC: u8 = 16;
+pub const DRM_LOCK_AUDIO: u8 = 32;
+pub const DRM_LOCK_MUTED_CRC: u8 = 64;
+pub const DRM_LOCK_OVERLOAD: u8 = 128;
+pub const DRM_PROFILE_AUTO: u8 = 0;
+pub const DRM_PROFILE_DRM30_10K: u8 = 1;
+pub const DRM_PROFILE_DRM30_20K: u8 = 2;
+pub const DRM_PROFILE_DRMP_100K: u8 = 3;
+pub const DRM_IQ_AUTO: u8 = 0;
+pub const DRM_IQ_NORMAL: u8 = 1;
+pub const DRM_IQ_INVERT: u8 = 2;
+pub const DRM_SVC_AUDIO: u8 = 1;
+pub const DRM_SVC_DATA: u8 = 2;
+pub const DRM_SVC_HAS_TEXT: u8 = 4;
+pub const DRM_SVC_STEREO: u8 = 8;
+pub const DRM_TEXT_VALID: u8 = 1;
+pub const DRM_CFG_SERVICE: u32 = 1;
+pub const DRM_CFG_PROFILE: u32 = 2;
+pub const DRM_CFG_STEREO: u32 = 4;
+pub const DRM_CFG_IQ_INVERT: u32 = 8;
+pub const DRM_CFG_RESET: u32 = 16;
+
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
 pub struct Sensors {
@@ -434,6 +466,121 @@ pub fn store_delete(name: &str) -> i32 {
     let mut buf = [0u8; STORE_NAME_MAX];
     buf[..nb.len()].copy_from_slice(nb);
     unsafe { call(33, buf.as_mut_ptr(), STORE_NAME_MAX as u32) }
+}
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct DrmStatus {
+    pub state: u8,
+    pub lock_flags: u8,
+    pub robustness_mode: u8,
+    pub spectrum_occ: u8,
+    pub interleaver: u8,
+    pub sdc_qam: u8,
+    pub msc_qam: u8,
+    pub protection_a: u8,
+    pub protection_b: u8,
+    pub profile_mode: u8,
+    pub service_count: u8,
+    pub active_service: u8,
+    pub audio_codec: u8,
+    pub audio_channels: u8,
+    pub stereo: u8,
+    pub iq_invert: u8,
+    pub audio_rate_hz: u16,
+    pub audio_bitrate_100bps: u16,
+    pub snr_db_x10: i16,
+    pub doppler_hz_x10: i16,
+    pub cfo_hz_x10: i32,
+    pub sro_ppm_x10: i32,
+    pub iq_sample_rate_hz: u32,
+    pub services_rev: u32,
+    pub text_rev: u32,
+    pub fac_ok: u32,
+    pub fac_err: u32,
+    pub sdc_ok: u32,
+    pub sdc_err: u32,
+    pub msc_ok: u32,
+    pub msc_err: u32,
+    pub audio_frames_ok: u32,
+    pub audio_underruns: u32,
+    pub iq_overruns: u32,
+    pub tuned_hz: u64,
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct DrmService {
+    pub service_id: u32,
+    pub flags: u8,
+    pub codec: u8,
+    pub language: u8,
+    pub pty: u8,
+    pub bitrate_100bps: u16,
+    pub reserved: u16,
+    pub label: [u8; DRM_LABEL_MAX],
+}
+impl Default for DrmService {
+    fn default() -> Self {
+        Self {
+            service_id: 0,
+            flags: 0,
+            codec: 0,
+            language: 0,
+            pty: 0,
+            bitrate_100bps: 0,
+            reserved: 0,
+            label: [0; DRM_LABEL_MAX],
+        }
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct DrmText {
+    pub text_rev: u32,
+    pub service_index: u8,
+    pub flags: u8,
+    pub reserved: [u8; 2],
+    pub text: [u8; DRM_TEXT_MAX],
+}
+impl Default for DrmText {
+    fn default() -> Self {
+        Self {
+            text_rev: 0,
+            service_index: 0,
+            flags: 0,
+            reserved: [0; 2],
+            text: [0; DRM_TEXT_MAX],
+        }
+    }
+}
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct DrmConfig {
+    pub mask: u32,
+    pub service_index: u8,
+    pub profile_mode: u8,
+    pub stereo_enable: u8,
+    pub iq_invert_mode: u8,
+}
+pub fn drm_status(out: &mut DrmStatus) -> i32 {
+    read(34, out)
+}
+pub fn drm_services(out: &mut [DrmService]) -> i32 {
+    if out.len() > DRM_MAX_SERVICES {
+        return -22;
+    }
+    unsafe {
+        call(
+            35,
+            out.as_mut_ptr().cast(),
+            core::mem::size_of_val(out) as u32,
+        )
+    }
+}
+pub fn drm_text(out: &mut DrmText) -> i32 {
+    read(36, out)
+}
+pub fn drm_config(cfg: &DrmConfig) -> i32 {
+    write(37, cfg)
 }
 pub fn exit() -> ! {
     unsafe {
