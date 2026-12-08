@@ -58,8 +58,8 @@ Select an app with the knob, then press Enter or F1. F2 rescans the card. On fir
 |---|---|
 | System and input | Read the board type, display dimensions, monotonic milliseconds, key codes and signed knob movement. |
 | Display | Write UTF-8 console text or submit RGB565 rectangles to an 800 × 454 surface (including the bottom FN bar area). |
-| Receiver | Configure tuning, span, bandwidth, port and demodulation (including DRM30/DRM+ `demod=19`). Read FFT bins, integer I/Q pairs, decoded PCM, digital status text, ADS-B targets, GPS fixes and DRM status/services/text/configuration (`KC_DRM_*`) when available. Release the receiver when finished. |
-| Signal source | Configure CW, AM, FM, PM or IQ. Read back readiness, level and gate state. Load an IQ slice or choose a supported FM data source. Enable output explicitly after checking readiness. |
+| Receiver | Configure tuning, span, bandwidth, port (1=P1, 2=P2, or 3=P1+P2 coherent dual RX with `demod=0` on bidirectional boards) and demodulation (including DRM30/DRM+ `demod=19`). Read FFT bins, integer I/Q pairs (or interleaved `[P1_I,P1_Q,P2_I,P2_Q]` quads), decoded PCM, digital status text, ADS-B targets, GPS fixes and DRM status/services/text/configuration (`KC_DRM_*`) when available. Release the receiver when finished. |
+| Signal source & duplex | Query RF port/duplex capabilities (`KC_CAPS`). Configure CW, AM, FM, PM, IQ file, or real-time baseband TX IQ (`KC_MOD_TX_IQ = 5` via `KC_TX_IQ_WRITE` streaming/AWG loop). Supports full-duplex concurrent RX + TX on opposite ports (P1 TX + P2 RX on unidirectional boards; either direction on bidirectional boards) and coherent dual-port TX (`port = 3`, 1–6 GHz direct band on bidirectional boards). |
 | Audio | Open the speaker, built-in microphone or hand-mic input. Transfer mono float32 PCM at a nominal 32 kHz, up to 2,000 frames per call. Drain playback before closing. |
 | Sensors & clock | Read-only magnetic heading, tilt/accelerometer, magnetometer, barometric pressure, altitude, temperatures (`KC_SENSORS`), and UTC wall-clock + timezone offset (`KC_WALLTIME`). |
 | Sandboxed storage | Isolated per-app persistent directory `apps/data/<app>/` with flat ASCII leaf names, 256 KiB max per file, 32 files / 2 MiB max per app, atomic writes via `kc_sd_lease` off the UI thread, and zero direct filesystem access in the unprivileged Wasm worker. |
@@ -75,7 +75,7 @@ To play a software demodulator live, configure raw IQ first, then open the speak
 
 On one KC908, five paired runs gave median AOT times of **202 ms** for 12 million integer updates, **137 ms** for a single-precision FIR and **465 ms** for 128 MiB of logical memory traffic. The display test submitted **4.36 full frames/s**, and the receiver app collected **24.45 FFT frames/s**. The compute example took **54.55 s** to launch cold and **0.24–0.25 s** from cache. The benchmark report describes workloads, reference builds, data delivery and audio results. [Measurements and reproduction](BENCHMARKS.md)
 
-Run `python tests/test_metadata.py` for metadata checks, and compile/run `tests/test_apps_dsp.c` for host-side DSP tests. With the three language toolchains and Node.js installed, `python tests/abi/run.py` builds all three ABI clients and checks the data layouts for all 37 operations.
+Run `python tests/test_metadata.py` for metadata checks, and compile/run `tests/test_apps_dsp.c` for host-side DSP tests. With the three language toolchains and Node.js installed, `python tests/abi/run.py` builds all three ABI clients and checks the data layouts for all 39 operations.
 
 ## App Examples
 

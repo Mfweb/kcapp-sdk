@@ -93,6 +93,11 @@ pub struct IQFrame {
     pub samples: [[i32; 2]; 2000],
 }
 #[repr(C)]
+pub struct DualIQFrame {
+    pub header: Block,
+    pub samples: [[i32; 4]; 1000],
+}
+#[repr(C)]
 pub struct AudioFrame {
     pub header: Block,
     pub samples: [f32; 2000],
@@ -121,6 +126,12 @@ pub fn iq(out: &mut IQFrame) -> i32 {
     read(10, out)
 }
 pub fn wait_iq(out: &mut IQFrame) -> i32 {
+    read(27, out)
+}
+pub fn dual_iq(out: &mut DualIQFrame) -> i32 {
+    read(10, out)
+}
+pub fn wait_dual_iq(out: &mut DualIQFrame) -> i32 {
     read(27, out)
 }
 pub fn audio(out: &mut AudioFrame) -> i32 {
@@ -581,6 +592,82 @@ pub fn drm_text(out: &mut DrmText) -> i32 {
 }
 pub fn drm_config(cfg: &DrmConfig) -> i32 {
     write(37, cfg)
+}
+pub const PORT_P1: u32 = 1;
+pub const PORT_P2: u32 = 2;
+pub const PORT_BOTH: u32 = 3;
+
+pub const MOD_CW: u32 = 0;
+pub const MOD_AM: u32 = 1;
+pub const MOD_FM: u32 = 2;
+pub const MOD_PM: u32 = 3;
+pub const MOD_IQ_FILE: u32 = 4;
+pub const MOD_TX_IQ: u32 = 5;
+
+pub const SRC_READY: u32 = 1;
+pub const SRC_BUSY: u32 = 2;
+pub const SRC_OUTPUT: u32 = 4;
+pub const SRC_IQ_LOADED: u32 = 8;
+pub const SRC_CALIBRATED: u32 = 16;
+pub const SRC_ERROR: u32 = 32;
+pub const SRC_DUPLEX: u32 = 64;
+pub const SRC_DUAL_PORT: u32 = 128;
+
+pub const CAP_DUPLEX: u32 = 1;
+pub const CAP_DUAL_RX: u32 = 2;
+pub const CAP_DUAL_TX: u32 = 4;
+pub const CAP_BIDIRECTIONAL: u32 = 8;
+pub const CAP_TX_IQ: u32 = 16;
+pub const CAP_HW_GPS_BLOCKS_P1: u32 = 32;
+pub const CAP_SHARED_LOW_LO: u32 = 64;
+
+pub const TX_IQ_MIN_RATE: u32 = 10000;
+pub const TX_IQ_MAX_RATE: u32 = 2500000;
+pub const TX_IQ_MAX_SAMPLES: usize = 4096;
+pub const TX_IQ_FLAG_LOOP: u32 = 1;
+pub const TX_IQ_FLAG_RESET: u32 = 2;
+
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct Caps {
+    pub rx_port_mask: u32,
+    pub tx_port_mask: u32,
+    pub flags: u32,
+    pub tx_iq_max_samples: u32,
+    pub rx_min_hz: [u64; 2],
+    pub rx_max_hz: [u64; 2],
+    pub tx_min_hz: [u64; 2],
+    pub tx_max_hz: [u64; 2],
+    pub dual_tx_min_hz: u64,
+    pub dual_tx_max_hz: u64,
+}
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct TxIqHeader {
+    pub sample_rate_hz: u32,
+    pub count: u32,
+    pub flags: u32,
+    pub reserved: u32,
+}
+#[repr(C)]
+pub struct TxIqPacket {
+    pub header: TxIqHeader,
+    pub samples: [[i16; 2]; TX_IQ_MAX_SAMPLES],
+}
+pub fn caps(out: &mut Caps) -> i32 {
+    read(38, out)
+}
+pub fn tx_iq_write(packet: &TxIqPacket) -> i32 {
+    if (packet.header.count as usize) > TX_IQ_MAX_SAMPLES {
+        return -22;
+    }
+    unsafe {
+        call(
+            39,
+            ptr::from_ref(packet).cast::<u8>().cast_mut(),
+            (size_of::<TxIqHeader>() + (packet.header.count as usize) * 4) as u32,
+        )
+    }
 }
 pub fn exit() -> ! {
     unsafe {

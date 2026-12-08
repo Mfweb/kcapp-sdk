@@ -81,5 +81,16 @@ func main() {
 		drmTxt.Text[0] != 'D' || k.DRMConfigure(&drmCfg) != 0 {
 		panic("DRM ABI")
 	}
+	var caps k.Caps
+	var txiq k.TxIQPacket
+	txiq.Header = k.TxIQHeader{SampleRateHz: 250000, Count: 2, Flags: k.TxIQFlagLoop | k.TxIQFlagReset}
+	txiq.Samples[0] = [2]int16{16384, -8192}
+	txiq.Samples[1] = [2]int16{-16384, 8192}
+	if k.ReadCaps(&caps) != 96 || caps.RxPortMask != 3 || caps.TxPortMask != 3 ||
+		caps.Flags != 31 || caps.TxIQMaxSamples != 4096 ||
+		caps.RxMaxHz[1] != 18600000000 || caps.DualTxMinHz != 1000000001 ||
+		caps.DualTxMaxHz != 6000000000 || k.TxIQWrite(&txiq) != 2 {
+		panic("caps/tx_iq ABI")
+	}
 	k.Exit()
 }

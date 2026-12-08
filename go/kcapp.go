@@ -52,6 +52,10 @@ type IQFrame struct {
 	Header  Block
 	Samples [2000][2]int32
 }
+type DualIQFrame struct {
+	Header  Block
+	Samples [1000][4]int32
+}
 type AudioFrame struct {
 	Header  Block
 	Samples [2000]float32
@@ -70,14 +74,16 @@ func fixed[T any](op int32, p *T) int32 {
 func bytesCall(op int32, b []byte) int32 {
 	return host(op, unsafe.Pointer(unsafe.SliceData(b)), uint32(len(b)))
 }
-func ReadInfo(out *Info) int32        { return fixed(1, out) }
-func ReadMillis(out *uint32) int32    { return fixed(2, out) }
-func ReadKey(out *Key) int32          { return fixed(3, out) }
-func ReadFFT(out *FFTFrame) int32     { return fixed(9, out) }
-func ReadIQ(out *IQFrame) int32       { return fixed(10, out) }
-func WaitIQ(out *IQFrame) int32       { return fixed(27, out) }
-func ReadAudio(out *AudioFrame) int32 { return fixed(11, out) }
-func ReadGPS(out *Fix) int32          { return fixed(13, out) }
+func ReadInfo(out *Info) int32          { return fixed(1, out) }
+func ReadMillis(out *uint32) int32      { return fixed(2, out) }
+func ReadKey(out *Key) int32            { return fixed(3, out) }
+func ReadFFT(out *FFTFrame) int32       { return fixed(9, out) }
+func ReadIQ(out *IQFrame) int32         { return fixed(10, out) }
+func WaitIQ(out *IQFrame) int32         { return fixed(27, out) }
+func ReadDualIQ(out *DualIQFrame) int32 { return fixed(10, out) }
+func WaitDualIQ(out *DualIQFrame) int32 { return fixed(27, out) }
+func ReadAudio(out *AudioFrame) int32   { return fixed(11, out) }
+func ReadGPS(out *Fix) int32            { return fixed(13, out) }
 func Console(text string) int32 {
 	return host(4, unsafe.Pointer(unsafe.StringData(text)), uint32(len(text)))
 }
@@ -169,53 +175,87 @@ const (
 	TimeTZValid   = 2
 	TimeGPSLocked = 4
 
-	StoreNameMax    = 48
-	StoreMaxFiles   = 32
-	StoreFileMax    = 262144
-	StoreQuotaMax   = 2097152
+	StoreNameMax     = 48
+	StoreMaxFiles    = 32
+	StoreFileMax     = 262144
+	StoreQuotaMax    = 2097152
 	StoreChunkMax    = 16384
 	StoreWriteTrunc  = 1
 	StoreWriteAppend = 2
 
-	DemodDRM          = 19
-	DRMMaxServices    = 4
-	DRMLabelMax       = 40
-	DRMTextMax        = 132
-	DRMActiveNone     = 0xff
-	DRMSNRInvalid     = -32768
-	DRMLockTime       = 1
-	DRMLockFrame      = 2
-	DRMLockFAC        = 4
-	DRMLockSDC        = 8
-	DRMLockMSC        = 16
-	DRMLockAudio      = 32
-	DRMLockMutedCRC   = 64
-	DRMLockOverload   = 128
-	DRMProfileAuto    = 0
-	DRMProfile30_10K  = 1
-	DRMProfile30_20K  = 2
-	DRMProfileP_100K  = 3
-	DRMIQAuto         = 0
-	DRMIQNormal       = 1
-	DRMIQInvert       = 2
-	DRMSvcAudio       = 1
-	DRMSvcData        = 2
-	DRMSvcHasText     = 4
-	DRMSvcStereo      = 8
-	DRMTextValid      = 1
-	DRMCfgService     = 1
-	DRMCfgProfile     = 2
-	DRMCfgStereo      = 4
-	DRMCfgIQInvert    = 8
-	DRMCfgReset       = 16
+	DemodDRM         = 19
+	DRMMaxServices   = 4
+	DRMLabelMax      = 40
+	DRMTextMax       = 132
+	DRMActiveNone    = 0xff
+	DRMSNRInvalid    = -32768
+	DRMLockTime      = 1
+	DRMLockFrame     = 2
+	DRMLockFAC       = 4
+	DRMLockSDC       = 8
+	DRMLockMSC       = 16
+	DRMLockAudio     = 32
+	DRMLockMutedCRC  = 64
+	DRMLockOverload  = 128
+	DRMProfileAuto   = 0
+	DRMProfile30_10K = 1
+	DRMProfile30_20K = 2
+	DRMProfileP_100K = 3
+	DRMIQAuto        = 0
+	DRMIQNormal      = 1
+	DRMIQInvert      = 2
+	DRMSvcAudio      = 1
+	DRMSvcData       = 2
+	DRMSvcHasText    = 4
+	DRMSvcStereo     = 8
+	DRMTextValid     = 1
+	DRMCfgService    = 1
+	DRMCfgProfile    = 2
+	DRMCfgStereo     = 4
+	DRMCfgIQInvert   = 8
+	DRMCfgReset      = 16
+
+	PortP1   = 1
+	PortP2   = 2
+	PortBoth = 3
+
+	ModCW     = 0
+	ModAM     = 1
+	ModFM     = 2
+	ModPM     = 3
+	ModIQFile = 4
+	ModTxIQ   = 5
+
+	SrcReady      = 1
+	SrcBusy       = 2
+	SrcOutput     = 4
+	SrcIQLoaded   = 8
+	SrcCalibrated = 16
+	SrcError      = 32
+	SrcDuplex     = 64
+	SrcDualPort   = 128
+
+	CapDuplex        = 1
+	CapDualRX        = 2
+	CapDualTX        = 4
+	CapBidirectional = 8
+	CapTxIQ          = 16
+	CapHWGPSBlocksP1 = 32
+	CapSharedLowLO   = 64
+
+	TxIQMinRate    = 10000
+	TxIQMaxRate    = 2500000
+	TxIQMaxSamples = 4096
+	TxIQFlagLoop   = 1
+	TxIQFlagReset  = 2
 )
 
 type Sensors struct {
-	Flags, AttitudeAgeMs, EnvAgeMs, Reserved                    uint32
-	HeadingDeg, PitchDeg, RollDeg                               float32
-	PressurePa, AltitudeM, EnvTempC, CPUTempC, RFICTempC        float32
-	AccelG                                                      [3]float32
-	MagUT                                                       [3]float32
+	Flags, AttitudeAgeMs, EnvAgeMs, Reserved             uint32
+	HeadingDeg, PitchDeg, RollDeg                        float32
+	PressurePa, AltitudeM, EnvTempC, CPUTempC, RFICTempC float32
+	AccelG                                               [3]float32
+	MagUT                                                [3]float32
 }
 type WallTime struct {
 	UnixSec     int64
@@ -246,17 +286,17 @@ type StoreWritePacket struct {
 	Data   [StoreChunkMax]byte
 }
 type DRMStatus struct {
-	State, LockFlags, RobustnessMode, SpectrumOcc   uint8
-	Interleaver, SDCQAM, MSCQAM, ProtectionA        uint8
-	ProtectionB, ProfileMode, ServiceCount, Active  uint8
-	AudioCodec, AudioChannels, Stereo, IQInvert     uint8
-	AudioRateHz, AudioBitrate100bps                 uint16
-	SNRdBx10, DopplerHzx10                          int16
-	CFOHzx10, SROPPMx10                             int32
-	IQSampleRateHz, ServicesRev, TextRev            uint32
-	FACOk, FACErr, SDCOk, SDCErr, MSCOk, MSCErr     uint32
-	AudioFramesOk, AudioUnderruns, IQOverruns       uint32
-	TunedHz                                         uint64
+	State, LockFlags, RobustnessMode, SpectrumOcc  uint8
+	Interleaver, SDCQAM, MSCQAM, ProtectionA       uint8
+	ProtectionB, ProfileMode, ServiceCount, Active uint8
+	AudioCodec, AudioChannels, Stereo, IQInvert    uint8
+	AudioRateHz, AudioBitrate100bps                uint16
+	SNRdBx10, DopplerHzx10                         int16
+	CFOHzx10, SROPPMx10                            int32
+	IQSampleRateHz, ServicesRev, TextRev           uint32
+	FACOk, FACErr, SDCOk, SDCErr, MSCOk, MSCErr    uint32
+	AudioFramesOk, AudioUnderruns, IQOverruns      uint32
+	TunedHz                                        uint64
 }
 type DRMService struct {
 	ServiceID                   uint32
@@ -273,6 +313,19 @@ type DRMText struct {
 type DRMConfig struct {
 	Mask                                            uint32
 	ServiceIndex, ProfileMode, StereoEnable, IQMode uint8
+}
+type Caps struct {
+	RxPortMask, TxPortMask, Flags, TxIQMaxSamples uint32
+	RxMinHz, RxMaxHz                              [2]uint64
+	TxMinHz, TxMaxHz                              [2]uint64
+	DualTxMinHz, DualTxMaxHz                      uint64
+}
+type TxIQHeader struct {
+	SampleRateHz, Count, Flags, Reserved uint32
+}
+type TxIQPacket struct {
+	Header  TxIQHeader
+	Samples [TxIQMaxSamples][2]int16
 }
 
 func ReadSensors(out *Sensors) int32   { return fixed(28, out) }
@@ -321,6 +374,13 @@ func ReadDRMServices(out []DRMService) int32 {
 	}
 	return host(35, unsafe.Pointer(unsafe.SliceData(out)), uint32(len(out))*uint32(unsafe.Sizeof(DRMService{})))
 }
-func ReadDRMText(out *DRMText) int32   { return fixed(36, out) }
+func ReadDRMText(out *DRMText) int32    { return fixed(36, out) }
 func DRMConfigure(cfg *DRMConfig) int32 { return fixed(37, cfg) }
-func Exit()                             { host(14, nil, 0); panic("KC_EXIT returned") }
+func ReadCaps(out *Caps) int32          { return fixed(38, out) }
+func TxIQWrite(p *TxIQPacket) int32 {
+	if p == nil || p.Header.Count > TxIQMaxSamples {
+		return -22
+	}
+	return host(39, unsafe.Pointer(p), uint32(unsafe.Sizeof(p.Header))+p.Header.Count*4)
+}
+func Exit() { host(14, nil, 0); panic("KC_EXIT returned") }
