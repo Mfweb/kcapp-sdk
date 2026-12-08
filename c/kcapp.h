@@ -1,5 +1,6 @@
 /*
- * Copyright (c) 2026 Mfweb
+ * Copyright (c) 2026 Mfweb <h@i2s.io>
+ * Created: 2026-11-24
  * SPDX-License-Identifier: MIT
  */
 
@@ -45,15 +46,27 @@ enum kc_app_op {
     KC_DRM_STATUS,
     KC_DRM_SERVICES,
     KC_DRM_TEXT,
-    KC_DRM_CONFIG
+    KC_DRM_CONFIG,
+    KC_CAPS,
+    KC_TX_IQ_WRITE
 };
 enum { KC_WIDTH = 800, KC_HEIGHT = 454, KC_PACKET_MAX = 32768 };
+enum { KC_PORT_P1 = 1, KC_PORT_P2 = 2, KC_PORT_BOTH = 3 };
+enum {
+    KC_MOD_CW = 0,
+    KC_MOD_AM = 1,
+    KC_MOD_FM = 2,
+    KC_MOD_PM = 3,
+    KC_MOD_IQ_FILE = 4,
+    KC_MOD_TX_IQ = 5
+};
 typedef struct {
     uint32_t abi, width, height, board;
 } kc_app_info;
 /* demod 0=raw IQ and FFT, 1..15 receiver modes, 16=ADS-B, 17=GPS L1, 19=DRM.
- * center in Hz, span in Hz, RF input port (1/2). For DRM, bandwidth selects
- * profile: 0=auto, 10000=DRM30 10k, 20000=DRM30 20k, 100000=DRM+ 100k. */
+ * center in Hz, span in Hz, RF input port (1=P1, 2=P2, 3=P1+P2 coherent dual RX
+ * with demod=0). For DRM, bandwidth selects profile: 0=auto, 10000=DRM30 10k,
+ * 20000=DRM30 20k, 100000=DRM+ 100k. */
 typedef struct {
     uint64_t center;
     uint32_t span, port, demod, lowpass, rbw, bandwidth;
@@ -61,7 +74,8 @@ typedef struct {
 typedef struct {
     uint16_t x, y, w, h;
 } kc_app_rect;
-/* KC_IQ/KC_AUDIO: header then signed int32 I,Q pairs or float32 mono. */
+/* KC_IQ/KC_AUDIO: header then signed int32 I,Q pairs (or interleaved
+ * [P1_I,P1_Q,P2_I,P2_Q] int32 quads when RX port=KC_PORT_BOTH), or float32 mono. */
 typedef struct {
     uint32_t sequence, rate, mode, count;
     uint64_t center;
@@ -100,7 +114,9 @@ enum {
     KC_SRC_OUTPUT = 4,
     KC_SRC_IQ_LOADED = 8,
     KC_SRC_CALIBRATED = 16,
-    KC_SRC_ERROR = 32
+    KC_SRC_ERROR = 32,
+    KC_SRC_DUPLEX = 64,
+    KC_SRC_DUAL_PORT = 128
 };
 typedef struct {
     uint32_t start_cs, end_cs;
@@ -111,7 +127,8 @@ typedef struct {
     char callsign[16], destination[16], path[80], information[257];
     uint8_t reserved[3];
 } kc_app_fm_data;
-/* Optional bounded leaf under apps/assets/ on the SD card. The short request selects front-panel media. */
+/* Optional bounded leaf under apps/assets/ on the SD card. The short request selects front-panel
+ * media. */
 typedef struct {
     kc_app_slice slice;
     char asset[48];
@@ -142,11 +159,7 @@ typedef struct {
     float accel_g[3];
     float mag_ut[3];
 } kc_app_sensors;
-enum {
-    KC_TIME_VALID = 1,
-    KC_TIME_TZ_VALID = 2,
-    KC_TIME_GPS_LOCKED = 4
-};
+enum { KC_TIME_VALID = 1, KC_TIME_TZ_VALID = 2, KC_TIME_GPS_LOCKED = 4 };
 /* Read-only UTC wall clock and configured local timezone offset. */
 typedef struct {
     int64_t unix_sec;
@@ -238,12 +251,40 @@ typedef struct {
     uint32_t mask;
     uint8_t service_index, profile_mode, stereo_enable, iq_invert_mode;
 } kc_app_drm_config;
+/* RF port and concurrent duplex capability snapshot returned by KC_CAPS. */
+enum {
+    KC_CAP_DUPLEX = 1,
+    KC_CAP_DUAL_RX = 2,
+    KC_CAP_DUAL_TX = 4,
+    KC_CAP_BIDIRECTIONAL = 8,
+    KC_CAP_TX_IQ = 16,
+    KC_CAP_HW_GPS_BLOCKS_P1 = 32,
+    KC_CAP_SHARED_LOW_LO = 64
+};
+typedef struct {
+    uint32_t rx_port_mask, tx_port_mask, flags, tx_iq_max_samples;
+    uint64_t rx_min_hz[2], rx_max_hz[2];
+    uint64_t tx_min_hz[2], tx_max_hz[2];
+    uint64_t dual_tx_min_hz, dual_tx_max_hz;
+} kc_app_caps;
+/* Real-time baseband TX IQ streaming and cyclic AWG playback (KC_MOD_TX_IQ = 5).
+ * KC_TX_IQ_WRITE: header followed by count interleaved signed int16 [I,Q] pairs. */
+enum {
+    KC_TX_IQ_MIN_RATE = 10000,
+    KC_TX_IQ_MAX_RATE = 2500000,
+    KC_TX_IQ_MAX_SAMPLES = 4096,
+    KC_TX_IQ_FLAG_LOOP = 1,
+    KC_TX_IQ_FLAG_RESET = 2
+};
+typedef struct {
+    uint32_t sample_rate_hz, count, flags, reserved;
+} kc_app_tx_iq;
 static inline int kc_app_writes(unsigned op) {
     return op == KC_CONSOLE || op == KC_SCREEN || op == KC_PIXELS || op == KC_RX_CONFIG ||
            op == KC_SOURCE_CONFIG || op == KC_SOURCE_OUTPUT || op == KC_SOURCE_IQ_SLICE ||
            op == KC_SOURCE_FM_DATA || op == KC_SOUND_OPEN || op == KC_SPEAKER_WRITE ||
            op == KC_STORE_READ || op == KC_STORE_WRITE || op == KC_STORE_DELETE ||
-           op == KC_DRM_CONFIG;
+           op == KC_DRM_CONFIG || op == KC_TX_IQ_WRITE;
 }
 /* KC_SCREEN payload is uint32_t: 0 text, 1 RGB565. KC_KEY knob code = 0x10000 + index. */
 #ifdef __wasm__

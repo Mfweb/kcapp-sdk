@@ -105,6 +105,24 @@ for (const file of process.argv.slice(2)) {
                 assert.equal(v.getUint32(0, true), 15);
                 assert.deepEqual(Array.from(bytes.subarray(4, 8)), [1, 2, 1, 2]);
                 return 0;
+            case 38:
+                assert.equal(size, 96);
+                v.setUint32(0, 3, true);
+                v.setUint32(4, 3, true);
+                v.setUint32(8, 31, true);
+                v.setUint32(12, 4096, true);
+                v.setBigUint64(40, 18600000000n, true);
+                v.setBigUint64(80, 1000000001n, true);
+                v.setBigUint64(88, 6000000000n, true);
+                return 96;
+            case 39:
+                assert.equal(size, 24);
+                assert.equal(v.getUint32(0, true), 250000);
+                assert.equal(v.getUint32(4, true), 2);
+                assert.equal(v.getUint32(8, true), 3);
+                assert.equal(v.getUint32(12, true), 0);
+                assert.deepEqual([v.getInt16(16, true), v.getInt16(18, true), v.getInt16(20, true), v.getInt16(22, true)], [16384, -8192, -16384, 8192]);
+                return 2;
             case 14: assert.equal(size,0); throw exited;
             default: assert.fail("unexpected operation "+op);
             }
@@ -112,6 +130,6 @@ for (const file of process.argv.slice(2)) {
     }});
     try { instance.exports.kc_main(); assert.fail("guest returned before Exit"); }
     catch (err) { if (err !== exited) throw err; }
-    assert.deepEqual(seen, [1,2,3,4,5,6,7,8,9,10,27,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,20,21,28,29,30,32,31,33,34,35,36,37,14]);
-    console.log(file + " PASS (37 ABI calls)");
+    assert.deepEqual(seen, [1,2,3,4,5,6,7,8,9,10,27,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,20,21,28,29,30,32,31,33,34,35,36,37,38,39,14]);
+    console.log(file + " PASS (39 ABI calls)");
 }

@@ -84,6 +84,9 @@ python app_name.py my.kcapp --author ""
 | 只读墙钟（UTC 时间戳与本地时区偏移） | kc_walltime | ReadWallTime | walltime |
 | 沙盒持久化目录列表 / 读 / 原子写 / 删除 | kc_store_list / kc_store_read / kc_store_write / kc_store_delete | StoreList / StoreRead / StoreWrite / StoreDelete | store_list / store_read / store_write / store_delete |
 | DRM30 / DRM+ 状态、节目列表、文本与配置 | kc_drm_status / kc_drm_services / kc_drm_text / kc_drm_config | ReadDRMStatus / ReadDRMServices / ReadDRMText / DRMConfigure | drm_status / drm_services / drm_text / drm_config |
+| 射频端口能力与全双工/双通道支持查询 | kc_caps | ReadCaps | caps |
+| 实时基带发射 IQ 写入（流式 / 循环 AWG） | kc_tx_iq_write | TxIQWrite | tx_iq_write |
+| 双通道相干接收 IQ 读取（`port = 3`） | kc_dual_iq / kc_dual_iq_wait | ReadDualIQ / WaitDualIQ | dual_iq / wait_dual_iq |
 
 ## 传感器、墙钟与沙盒持久化存储
 
@@ -104,11 +107,18 @@ ktos-mcp.exe -app-stop
 
 连续解调时可循环调用 `kc_iq_wait`、`WaitIQ` 或 `wait_iq`。第一次调用开始订阅。队列有数据时立即返回最早的一块，队列为空时等待数据到达，约 250 ms 超时返回 `-11`。队列最多容纳 128 块，满时丢弃最早的一块。可用连续的 32 位无符号序号检查缺口，缓冲时长取决于实际每块采样数和采样率。重新调谐会清空队列。该接口需要支持缓冲 IQ 的固件。
 
-射频频率、跨度、低通、RBW、带宽均以 Hz 为单位，端口取 1 或 2。解调模式 0 为原始 IQ，1–6 依次为 FM、AM、USB、LSB、CW、IQ，7–15 为 dPMR、DMR、PDT、NXDN-D、NXDN-VD、P25P1、YSF、D-STAR、TETRA，16 为 ADS-B，17 为 GPS L1，19 为 DRM（DRM30 / DRM+）。GPS 中心频率为 1575420000 Hz；DRM 模式下可使用 `bandwidth` 0（自动）、10000（DRM30 10 kHz）、20000（DRM30 20 kHz）或 100000（DRM+ 100 kHz），并通过 `KC_DRM_*` 读取锁相/SNR/节目/文本或切换节目与解调参数。可用模式取决于设备能力。FFT 用 `header.count` 截取，IQ 和音频用头部的 `count` 与 `rate`；ADS-B 成功返回 0 表示当前目标列表为空。GPS 经纬度单位为 10⁻⁷ 度，ADS-B 经纬度单位为 10⁻⁵ 度。应用可返回或主动调用退出函数；运行期间底部 FN 区域与 F1–F5 按键全部交由应用使用，宿主仅保留长按物理 SHIFT 5 秒强制退出。
+射频频率、跨度、低通、RBW、带宽均以 Hz 为单位，端口取 1（P1）、2（P2）或 3（双向端口机型 P1+P2 相干双通道接收，仅 `demod = 0`，返回交织 `[P1_I, P1_Q, P2_I, P2_Q]` int32 四元组，每块至多 1000 组）。解调模式 0 为原始 IQ，1–6 依次为 FM、AM、USB、LSB、CW、IQ，7–15 为 dPMR、DMR、PDT、NXDN-D、NXDN-VD、P25P1、YSF、D-STAR、TETRA，16 为 ADS-B，17 为 GPS L1，19 为 DRM（DRM30 / DRM+）。GPS 中心频率为 1575420000 Hz；DRM 模式下可使用 `bandwidth` 0（自动）、10000（DRM30 10 kHz）、20000（DRM30 20 kHz）或 100000（DRM+ 100 kHz），并通过 `KC_DRM_*` 读取锁相/SNR/节目/文本或切换节目与解调参数。可用模式取决于设备能力。FFT 用 `header.count` 截取，IQ 和音频用头部的 `count` 与 `rate`；ADS-B 成功返回 0 表示当前目标列表为空。GPS 经纬度单位为 10⁻⁷ 度，ADS-B 经纬度单位为 10⁻⁵ 度。应用可返回或主动调用退出函数；运行期间底部 FN 区域与 F1–F5 按键全部交由应用使用，宿主仅保留长按物理 SHIFT 5 秒强制退出。
 
-## 信号源
+## 信号源、双端口同时收发与实时 TX IQ
 
-先提交频率（Hz）、电平（整数 dBm）、面板端口、调制类型和参数。类型 0–4 依次为 CW、AM、FM、PM、IQ。调制音频率为 10 Hz–1 MHz，AM 深度用百分比，FM 频偏用 Hz，PM 相偏用度。IQ 支持 I/Q 交换。轮询状态等待 `flags & 1` 就绪，再打开输出。状态位依次为就绪 1、忙 2、已输出 4、IQ 已加载 8、已使用校准 16、错误 32。设备会回报当前电平和本频点上限。有效设置超出本机可用范围时，打开输出会返回错误。改参数前先关输出并等状态回读，退出时宿主释放射频资源。
+应用可通过 `KC_CAPS` 查询当前机型的收发端口掩码（`rx_port_mask` / `tx_port_mask`，bit0 = P1、bit1 = P2）、全双工/双发/双收能力标志及各端口频段范围：
+
+- **全双工同时收发**：单向端口机型（U/V/W）允许 **P1 发射 + P2 接收**；双向端口机型（A/B）允许 **P1 发射 + P2 接收** 与 **P2 发射 + P1 接收**，支持先开 RX 再开 TX 或先开 TX 再开 RX，并可独立停止任一侧。当收发共用外置变频本振（如 V5/V6 的 ≤ 1 GHz 或任意机型 > 6 GHz）时，收发频率间隔需在 ±25 MHz 以内，否则返回 `-ERANGE`；同端口冲突返回 `-EBUSY`；KC908B 硬件 GPS 开启时拒绝 P1 发射（`-EPERM`）。
+- **双端口相干发射（`port = 3`）**：仅双向端口机型支持，在 P1 与 P2 共享 AD9361 直连 TX 本振的 **1 GHz < f ≤ 6 GHz** 频段内同时驱动双端口输出同一基带信号，按端口各自独立应用发射校准表。
+- **双端口相干接收（`port = 3`、`demod = 0`）**：仅双向端口机型支持，通过成对 ADC 采集同步输出 P1 与 P2 基带 IQ（与发射互斥）。
+- **实时基带 TX IQ（`modulation = 5` / `KC_MOD_TX_IQ`）**：支持在全双工、单端口或双端口发射下通过 `KC_TX_IQ_WRITE` 写入有符号 16 位交织 `[I, Q]` 样本（采样率 10 kS/s–2.5 MS/s，单次最多 4096 样本）。默认连续流式播放（欠载静音、缓冲满返回 `-11`），设置 `KC_TX_IQ_FLAG_LOOP` 进入循环波形（AWG）模式，设置 `KC_TX_IQ_FLAG_RESET` 清空队列。
+
+配置信号源时先提交频率（Hz）、电平（整数 dBm）、面板端口（1/2/3）、调制类型和参数。类型 0–5 依次为 CW、AM、FM、PM、IQ 文件、实时 TX IQ。调制音频率为 10 Hz–1 MHz（实时 TX IQ 时 `tone_hz` 为默认基带采样率、`mod_value` 为循环标志 0/1），AM 深度用百分比，FM 频偏用 Hz，PM 相偏用度。轮询状态等待 `flags & 1` 就绪，再打开输出。状态位依次为就绪 1、忙 2、已输出 4、IQ 已加载 8、已使用校准 16、错误 32、全双工并发 64、双端口发射 128。设备会回报当前电平和本频点上限。有效设置超出本机可用范围时，打开输出会返回错误。改参数前先关输出并等状态回读，退出时宿主释放射频资源。
 
 IQ 片段起止单位为 0.01 秒，结束值 0 表示到文件末尾。IQ WAV 应为双声道 32 位 PCM 或浮点。FM 源 0–4 依次为内部音调、APRS、SSTV、麦克风和语音 WAV。FM 数据参数含频偏（500–10000 Hz）、增益（25–400%）、APRS 码率（1200/9600）、地址/路径/报文和 SSTV 模式（0–14）。无文件参数时使用面板事先选择的对应文件。带文件参数时传 `apps/assets/` 下单个文件名（含扩展名、最多 47 字节 UTF-8，以零结尾）。目前 IQ 和语音支持 WAV，SSTV 支持图片，具体可解码格式由本机引擎决定。
 

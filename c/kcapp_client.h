@@ -17,6 +17,14 @@ typedef struct {
 } kc_iq_frame;
 typedef struct {
     kc_app_block header;
+    int32_t samples[1000][4]; /* [P1_I, P1_Q, P2_I, P2_Q] when RX port == KC_PORT_BOTH */
+} kc_dual_iq_frame;
+typedef struct {
+    kc_app_tx_iq header;
+    int16_t samples[KC_TX_IQ_MAX_SAMPLES][2];
+} kc_tx_iq_packet;
+typedef struct {
+    kc_app_block header;
     float samples[2000];
 } kc_audio_frame;
 typedef struct {
@@ -41,6 +49,12 @@ static inline int32_t kc_iq(kc_iq_frame *out) {
 }
 /* Wait up to 250 ms for the next buffered IQ block. */
 static inline int32_t kc_iq_wait(kc_iq_frame *out) {
+    return kc_call(KC_IQ_WAIT, out, sizeof(*out));
+}
+static inline int32_t kc_dual_iq(kc_dual_iq_frame *out) {
+    return kc_call(KC_IQ, out, sizeof(*out));
+}
+static inline int32_t kc_dual_iq_wait(kc_dual_iq_frame *out) {
     return kc_call(KC_IQ_WAIT, out, sizeof(*out));
 }
 static inline int32_t kc_audio(kc_audio_frame *out) {
@@ -184,5 +198,14 @@ static inline int32_t kc_drm_text(kc_app_drm_text *out) {
 }
 static inline int32_t kc_drm_config(const kc_app_drm_config *cfg) {
     return kc_call(KC_DRM_CONFIG, (void *)cfg, sizeof(*cfg));
+}
+static inline int32_t kc_caps(kc_app_caps *out) {
+    return kc_call(KC_CAPS, out, sizeof(*out));
+}
+static inline int32_t kc_tx_iq_write(const kc_tx_iq_packet *packet) {
+    if (!packet || packet->header.count > KC_TX_IQ_MAX_SAMPLES)
+        return -22;
+    return kc_call(KC_TX_IQ_WRITE, (void *)packet,
+                   sizeof(packet->header) + packet->header.count * 4u);
 }
 #endif

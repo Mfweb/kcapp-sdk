@@ -177,6 +177,29 @@ pub extern "C" fn kc_main() {
             && drm_txt.text[0] == b'D'
             && k::drm_config(&drm_cfg) == 0
     );
+    let mut caps = k::Caps::default();
+    let mut txiq = k::TxIqPacket {
+        header: k::TxIqHeader {
+            sample_rate_hz: 250000,
+            count: 2,
+            flags: k::TX_IQ_FLAG_LOOP | k::TX_IQ_FLAG_RESET,
+            reserved: 0,
+        },
+        samples: [[0; 2]; k::TX_IQ_MAX_SAMPLES],
+    };
+    txiq.samples[0] = [16384, -8192];
+    txiq.samples[1] = [-16384, 8192];
+    assert!(
+        k::caps(&mut caps) == 96
+            && caps.rx_port_mask == 3
+            && caps.tx_port_mask == 3
+            && caps.flags == 31
+            && caps.tx_iq_max_samples == 4096
+            && caps.rx_max_hz[1] == 18600000000
+            && caps.dual_tx_min_hz == 1000000001
+            && caps.dual_tx_max_hz == 6000000000
+            && k::tx_iq_write(&txiq) == 2
+    );
     k::exit()
 }
 #[panic_handler]
