@@ -139,6 +139,7 @@ SDK 源码树包含功能演示应用、三语言基础示例以及实机性能/
 | 功能演示 | 卫星追踪（`sat_tracker.kcapp`） | [c/apps/sat_tracker.c](c/apps/sat_tracker.c)（依赖 `sat_math.h`、`kcapp_gfx.h`） | C | LEO 业余/气象卫星星历预测、指南针/倾角引导、GPS 定位、实时多普勒自动调谐与沙盒保存 QTH 配置（`800 × 454` 图形界面 + 自绘底栏）。 |
 | 功能演示 | ISM 信号分析（`ism_analyzer.kcapp`） | [c/apps/ism_analyzer.c](c/apps/ism_analyzer.c)（依赖 `ism_decode.h`、`kcapp_gfx.h`） | C | 433/315/868/915 MHz 原始 IQ（`kc_iq_wait`）实时包络/逻辑波形、脉冲直方图、OOK/EV1527/PT2262 解码、冻结抓包与沙盒日志记录。 |
 | 功能演示 | 音频示波器（`audio_scope.kcapp`） | [c/apps/audio_scope.c](c/apps/audio_scope.c)（依赖 `audio_dsp.h`、`kcapp_gfx.h`） | C | 机身麦/手咪/FM 接收机三源切换、实时时域波形与 8 kHz 频谱、DTMF/CW 解码，支持扬声器发射 DTMF/CW 测试音与保存日志。 |
+| 功能演示 | 业余无线电信道（`ham_memory.kcapp`） | [c/apps/ham_memory.c](c/apps/ham_memory.c)（依赖 `nfm_dsp.h`、`kcapp_gfx.h`） | C | 从 SD `apps/data/<app>/memories.csv` 读取分区/信道，频谱与 S 表，软件 FM/NFM 接收（噪声静噪、CTCSS 检测、扬声器实时播放），按住 F4 进行 FM 语音发射（仅按住发射，点按不会发射；中继差频、1750 Hz），发射功率限制在该频段校准的最大值，内置默认信道仅接收（`tx_hz` 填 `-` 表示仅接收信道）。**发射前请在发射端口连接天线或 50 Ω 假负载，并仅在持有执照的频段发射**；固件 1.5.0 中麦克风与实时 TX IQ 互斥，故使用固件 FM 调制器+麦克风数据源（无 CTCSS），`-DTX_IQ_VOICE=1` 可启用带 CTCSS 的软件 FM 路径；含信道扫描。 |
 | 基础示例 | `00-C-Hello.kcapp` | [c/examples/hello.c](c/examples/hello.c) | C | 最小控制台问候示例，按 ENTER 退出。 |
 | 基础示例 | `01-C-Receiver.kcapp` | [c/examples/receiver.c](c/examples/receiver.c) | C | 接收机接口示例：依次配置并读取原始 FFT、IQ 与 FM 解调 PCM。 |
 | 基础示例 | `02-Go-Display.kcapp` | [go/examples/display/main.go](go/examples/display/main.go) | Go | 图形与输入示例：绘制红绿蓝 RGB565 色块，旋钮或按键切回控制台打印板型、事件与耗时。 |
