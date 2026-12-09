@@ -40,6 +40,8 @@ FILES = (
     "c/apps/ism_analyzer.c",
     "c/apps/audio_dsp.h",
     "c/apps/audio_scope.c",
+    "c/apps/nfm_dsp.h",
+    "c/apps/ham_memory.c",
     "go/go.mod",
     "go/kcapp.go",
     "go/build_app.py",

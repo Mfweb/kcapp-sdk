@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-/* Native host unit tests for sat_tracker, ism_analyzer, and audio_scope DSP/orbital cores. */
+/* Native host unit tests for sat_tracker, ism_analyzer, audio_scope and ham_memory DSP/orbital cores. */
 #include "sat_math.h"
 #include "ism_decode.h"
 #include "audio_dsp.h"
+#include "nfm_dsp.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -156,9 +157,86 @@ static void test_audio_dsp(void) {
     printf("audio_dsp PASS (FFT=%.1f Hz, DTMF=%s, CW='%s')\n", pk_hz, ds.history, cw.text);
 }
 
+/* Modulate a page, push it through a receive channel at a different rate with a carrier
+ * offset, IF shift and noise, and decode it with all three baud decoders running. */
+/* Run 1.5 s of 32 kHz audio through nfm_tx, upsample to a 250 kS/s IQ stream 25 kHz off centre
+ * with noise, and demodulate it. Returns the 1 kHz audio amplitude over the last 0.5 s. */
+static float nfm_loopback(nfm_rx *d, int with_signal, float noise_amp, float *noise_db,
+                          float tone_hz, float tone_amp) {
+    static nfm_tx m;
+    static int16_t tx[32][2];
+    static int32_t blk[2000][2];
+    static float audio[400];
+    nfm_tx_init(&m, 2500, 885, 1.0f);
+    nfm_rx_init(d, 2500, 12000);
+    d->squelch_db = -4.0f;
+    const uint32_t rate = 256000;
+    double nco = 0.0, dn = KC_TWO_PI * -25000.0 / rate;
+    uint32_t seed = 99u;
+    unsigned fill = 0, t = 0;
+    double sin_acc = 0.0, cos_acc = 0.0;
+    for (unsigned k = 0; k < 48000 / 32; k++) {
+        float mic[32];
+        for (unsigned i = 0; i < 32; i++, t++)
+            mic[i] = tone_amp * (float)sin(KC_TWO_PI * tone_hz * t / 32000.0);
+        nfm_tx_mod(&m, mic, 32, tx, 20000);
+        for (unsigned i = 0; i < 32; i++)
+            for (unsigned r = 0; r < 8; r++) { /* zero-order hold 32k -> 256k */
+                double c = cos(nco), s = sin(nco);
+                nco += dn;
+                double si = with_signal ? tx[i][0] : 0.0, sq = with_signal ? tx[i][1] : 0.0;
+                seed = seed * 1664525u + 1013904223u;
+                double ni = ((int32_t)seed >> 8) / 8388608.0 * noise_amp;
+                seed = seed * 1664525u + 1013904223u;
+                double nq = ((int32_t)seed >> 8) / 8388608.0 * noise_amp;
+                blk[fill][0] = (int32_t)((si * c - sq * s + ni) * 1000.0);
+                blk[fill][1] = (int32_t)((si * s + sq * c + nq) * 1000.0);
+                if (++fill == 2000) {
+                    unsigned got = nfm_rx_feed(d, (const int32_t (*)[2])blk, fill, rate, -25000, audio, 400);
+                    for (unsigned a = 0; a < got; a++) {
+                        static unsigned at;
+                        if (at >= 32000) {
+                            double ph = KC_TWO_PI * 1000.0 * at / 32000.0;
+                            sin_acc += audio[a] * sin(ph);
+                            cos_acc += audio[a] * cos(ph);
+                        }
+                        at = (at + 1) % 48000;
+                    }
+                    fill = 0;
+                }
+            }
+    }
+    *noise_db = nfm_db(d->noise);
+    return (float)(2.0 * sqrt(sin_acc * sin_acc + cos_acc * cos_acc) / 16000.0);
+}
+
+static void test_nfm(void) {
+    static nfm_rx d;
+    float sig_ndb, noise_ndb;
+    float tone = nfm_loopback(&d, 1, 2000.0f, &sig_ndb, 1000.0f, 0.25f);
+    int ct = d.ctcss_ix, open = d.open;
+    float idle = nfm_loopback(&d, 0, 2000.0f, &noise_ndb, 1000.0f, 0.25f);
+    int idle_open = d.open;
+    /* Full-deviation 3 kHz audio must still read as a quiet (squelch open) channel. */
+    float loud_ndb;
+    nfm_loopback(&d, 1, 2000.0f, &loud_ndb, 3000.0f, 1.0f);
+    int loud_open = d.open;
+    printf("nfm: noise %.1f dB (1 kHz) / %.1f dB (3 kHz full dev) / %.1f dB (no signal)\n", sig_ndb,
+           loud_ndb, noise_ndb);
+    assert(loud_open && loud_ndb < -8.0f && noise_ndb > 2.0f);
+    printf("nfm: 1 kHz amp %.3f (noise-only %.3f), noise %.1f dB vs %.1f dB, CTCSS %s\n", tone, idle,
+           sig_ndb, noise_ndb, ct >= 0 ? "detected" : "none");
+    assert(tone > 0.1f && idle < 0.01f);
+    assert(open && !idle_open);
+    assert(sig_ndb + 10.0f < noise_ndb);
+    assert(ct >= 0 && NFM_CTCSS[ct] == 885);
+    printf("nfm_dsp PASS (CTCSS 88.5 Hz, squelch, 1 kHz audio)\n");
+}
+
 int main(void) {
     test_sat_math();
     test_ism_decode();
     test_audio_dsp();
+    test_nfm();
     return 0;
 }
