@@ -586,30 +586,43 @@ static KC_NOINLINE int32_t native_fm_data(uint32_t data_source, uint32_t dev) {
 static KC_NOINLINE int wait_source_ready(uint32_t modulation) {
     kc_app_source_status st;
     uint32_t t = kc_now_ms();
-    while (kc_now_ms() - t < 5000u)
+    while (kc_now_ms() - t < 5000u) {
         if (kc_source_status(&st) == (int32_t)sizeof(st)) {
             if (st.flags & KC_SRC_ERROR)
                 return 0;
             if ((st.flags & KC_SRC_READY) && st.modulation == modulation)
                 return 1;
         }
+        wait_ms(5);
+    }
     return 0;
 }
 
+/* fm_data, retrying while the host is still finishing the output stop (-16, 100 ms back-off). */
+static KC_NOINLINE int32_t native_fm_data_retry(uint32_t data_source, uint32_t dev) {
+    int32_t e = native_fm_data(data_source, dev);
+    for (unsigned tries = 1; e == -16 && tries < 10; tries++) {
+        wait_ms(100);
+        e = native_fm_data(data_source, dev);
+    }
+    return e;
+}
+
 /* The host rejects kc_source_fm_data while output is on (-16), so switching between the mic (3)
- * and the 1750 Hz tone (0) stops the output, waits for it to drop, reconfigures and re-enables. */
+ * and the 1750 Hz tone (0) stops the output and waits for it to settle, reconfigures, then waits
+ * for the host to confirm the new source (otherwise output(1) returns -EAGAIN) and re-enables. */
 static KC_NOINLINE int native_fm_switch(uint32_t data_source) {
     uint32_t dev = cur()->nfm ? 2500u : 5000u;
     kc_source_output(0);
     kc_app_source_status st;
     uint32_t t = kc_now_ms();
     while (kc_now_ms() - t < 1000u && kc_source_status(&st) == (int32_t)sizeof(st) &&
-           (st.flags & KC_SRC_OUTPUT))
+           (st.flags & (KC_SRC_OUTPUT | KC_SRC_BUSY)))
         wait_ms(10);
-    int32_t e = native_fm_data(data_source, dev);
+    int32_t e = native_fm_data_retry(data_source, dev);
     if (e != 0 && data_source != 3)
-        native_fm_data(3, dev); /* tone rejected: keep talking on the mic */
-    if (kc_source_output(1) != 0) {
+        native_fm_data_retry(3, dev); /* tone rejected: keep talking on the mic */
+    if (!wait_source_ready(KC_MOD_FM) || kc_source_output(1) != 0) {
         tx_stop("TX OUTPUT ENABLE FAILED", COL_RED);
         return 0;
     }
@@ -720,12 +733,11 @@ static KC_NOINLINE void tx_start(void) {
 
 /* F3 while transmitting: 1 s of 1750 Hz repeater access tone. */
 static KC_NOINLINE void tx_burst(void) {
-    if (!native_fm) {
+    if (!native_fm)
         nfm_tx_burst(&mod, 1000);
+    else if (!native_fm_switch(0))
         return;
-    }
-    if (native_fm_switch(0))
-        burst_end_ms = kc_now_ms() + 1000u;
+    burst_end_ms = kc_now_ms() + 1000u;
 }
 
 static KC_NOINLINE void tx_pump(void) {
@@ -740,8 +752,13 @@ static KC_NOINLINE void tx_pump(void) {
         if (burst_end_ms && (int32_t)(now - burst_end_ms) >= 0) {
             burst_end_ms = 0;
             native_fm_switch(3);
+            ptt_last_ms = kc_now_ms();
         }
         return;
+    }
+    if (burst_end_ms && (int32_t)(now - burst_end_ms) >= 0) {
+        burst_end_ms = 0;
+        ptt_last_ms = now;
     }
     int32_t lead = (int32_t)tx_written - (int32_t)((now - tx_base_ms) * (NFM_AUDIO_RATE / 1000u));
     int32_t n = kc_mic_read(mic_buf, 1000);
@@ -1377,7 +1394,9 @@ KC_MAIN void kc_main(void) {
             }
         }
 
-        if (transmitting && ptt_hold && kc_now_ms() - ptt_last_ms > 600u) {
+        /* The keypad tracks one held key, so F3 during a held F4 stops F4's repeats: TX stays up
+         * through the 1750 Hz burst and the release timer restarts when the burst ends. */
+        if (transmitting && ptt_hold && !burst_end_ms && kc_now_ms() - ptt_last_ms > 600u) {
             ptt_hold = 0;
             tx_stop("PTT RELEASED", COL_DIM);
             full = 1;
