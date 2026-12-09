@@ -11,6 +11,8 @@
  *
  * Channel list: SD apps/data/<app>/memories.csv, one memory per line:
  *   zone,name,rx_hz,tx_hz,ctcss_tx_x10,ctcss_rx_x10,mode      (mode FM or NFM)
+ * tx_hz 0 = simplex, "-" = receive only. Zone names are cut to 7 characters. The built-in
+ * defaults used without a memories.csv are receive only.
  * Lines starting with '#' are comments; "# callsign XX0XX" sets the header callsign.
  */
 #include "nfm_dsp.h"
@@ -42,7 +44,7 @@ typedef struct {
     char name[NAME_MAX];
     uint32_t rx_lo, rx_hi, tx_lo, tx_hi;
     uint16_t ctcss_tx, ctcss_rx; /* tenths of a hertz, 0 = none */
-    uint8_t zone, nfm;
+    uint8_t zone, nfm, rx_only;
 } memory;
 
 typedef struct {
@@ -136,17 +138,20 @@ static KC_NOINLINE uint64_t parse_u64(const char *s) {
     return v;
 }
 
+/* tx == 0 means simplex; rx_only forbids TX on the channel. */
 static KC_NOINLINE void add_memory(const char *zlabel, const char *name, uint64_t rx, uint64_t tx,
-                                   unsigned ct_tx, unsigned ct_rx, int nfm) {
+                                   unsigned ct_tx, unsigned ct_rx, int nfm, int rx_only) {
     if (mem_count >= MAX_CHANNELS || !rx)
         return;
+    char label[ZONE_MAX]; /* compare as stored, or long zone names never match */
+    str_copy(label, zlabel, ZONE_MAX);
     unsigned z = 0;
-    while (z < zone_count && !str_eq(zones[z].label, zlabel))
+    while (z < zone_count && !str_eq(zones[z].label, label))
         z++;
     if (z == zone_count) {
         if (zone_count >= MAX_ZONES)
             return;
-        str_copy(zones[z].label, zlabel, ZONE_MAX);
+        str_copy(zones[z].label, label, ZONE_MAX);
         zones[z].count = 0;
         zone_count++;
     }
@@ -162,6 +167,7 @@ static KC_NOINLINE void add_memory(const char *zlabel, const char *name, uint64_
     m->ctcss_rx = (uint16_t)ct_rx;
     m->zone = (uint8_t)z;
     m->nfm = (uint8_t)nfm;
+    m->rx_only = (uint8_t)rx_only;
     zones[z].count++;
 }
 
@@ -186,7 +192,7 @@ static KC_NOINLINE void parse_line(char *line) {
     if (n < 7 || str_eq(f[0], "zone"))
         return;
     add_memory(f[0], f[1], parse_u64(f[2]), parse_u64(f[3]), (unsigned)parse_u64(f[4]),
-               (unsigned)parse_u64(f[5]), f[6][0] == 'N');
+               (unsigned)parse_u64(f[5]), f[6][0] == 'N', f[3][0] == '-');
 }
 
 static KC_NOINLINE void load_memories(void) {
@@ -230,10 +236,11 @@ static KC_NOINLINE void load_memories(void) {
         set_status("LOADED memories.csv", COL_GREEN);
         return;
     }
-    add_memory("SIMP", "V-CALL", 145500000u, 0, 0, 0, 0);
-    add_memory("SIMP", "U-CALL", 433500000u, 0, 0, 0, 0);
-    add_memory("PMR", "PMR 1", 446006250u, 0, 0, 0, 1);
-    add_memory("PMR", "PMR 8", 446093750u, 0, 0, 0, 1);
+    /* Built-in defaults are receive only: TX needs channels the operator chose in memories.csv. */
+    add_memory("SIMP", "V-CALL", 145500000u, 0, 0, 0, 0, 1);
+    add_memory("SIMP", "U-CALL", 433500000u, 0, 0, 0, 0, 1);
+    add_memory("PMR", "PMR 1", 446006250u, 0, 0, 0, 1, 1);
+    add_memory("PMR", "PMR 8", 446093750u, 0, 0, 0, 1, 1);
     zones[0].first = 0;
     zones[1].first = 2;
     set_status("NO memories.csv IN APP DATA - USING DEFAULTS", COL_YELLOW);
@@ -252,7 +259,7 @@ static KC_NOINLINE void save_cfg(void) {
 }
 
 static KC_NOINLINE void load_cfg(void) {
-    cfg = (hm_cfg){CFG_MAGIC, 0, 0, 60, 0, 1, -4, 100, 40};
+    cfg = (hm_cfg){CFG_MAGIC, 0, 0, 60, 0, 1, -4, 0, 40};
     if (have_caps && (caps.flags & KC_CAP_BIDIRECTIONAL))
         cfg.port_combo = 1; /* one antenna on P1 for both directions */
     if (kc_store_read(&store_rbuf, "cfg.bin", 0, sizeof(hm_cfg)) == (int32_t)sizeof(hm_cfg)) {
@@ -415,38 +422,6 @@ static KC_NOINLINE void wait_ms(uint32_t ms) {
     }
 }
 
-/* Persistent breadcrumb for the TX sequence: written before each step, so after a host crash the
- * next launch prints where it stopped (see trace_dump). */
-static KC_NOINLINE void trace(const char *step) {
-    kc_strbuf s;
-    sb_init(&s, (char *)store_wpkt.data, 96);
-    sb_u64(&s, kc_now_ms(), 1, '0');
-    sb_ch(&s, ' ');
-    sb_str(&s, step);
-    sb_ch(&s, '\n');
-    copy_name(store_wpkt.header.name, "trace.log");
-    store_wpkt.header.offset = 0;
-    store_wpkt.header.size = s.len;
-    store_wpkt.header.flags = KC_STORE_WRITE_APPEND;
-    store_wpkt.header.reserved = 0;
-    kc_store_write(&store_wpkt);
-    kc_log("[trace] ");
-    kc_log((const char *)store_wpkt.data);
-}
-
-static KC_NOINLINE void trace_dump(void) {
-    int32_t n = kc_store_read(&store_rbuf, "trace.log", 0, 4000);
-    if (n <= 0)
-        return;
-    kc_log("[trace] previous TX attempt:\n");
-    static char buf[4001];
-    for (int32_t i = 0; i < n; i++)
-        buf[i] = (char)store_rbuf.data[i];
-    buf[n] = 0;
-    kc_log(buf);
-    kc_store_delete("trace.log");
-}
-
 static KC_NOINLINE int tx_write(unsigned count) {
     tx_pkt.header = (kc_app_tx_iq){NFM_AUDIO_RATE, count, tx_written ? 0u : KC_TX_IQ_FLAG_RESET, 0};
     uint32_t t = kc_now_ms();
@@ -535,7 +510,6 @@ static KC_NOINLINE int32_t tx_iq_source_config(kc_app_source *src, const char *t
 static KC_NOINLINE void tx_stop(const char *why, uint16_t col) {
     if (!transmitting)
         return;
-    trace("tx_stop");
     kc_source_output(0);
     kc_source_stop();
     kc_sound_close();
@@ -622,10 +596,48 @@ static KC_NOINLINE int wait_source_ready(uint32_t modulation) {
     return 0;
 }
 
+/* The host rejects kc_source_fm_data while output is on (-16), so switching between the mic (3)
+ * and the 1750 Hz tone (0) stops the output, waits for it to drop, reconfigures and re-enables. */
+static KC_NOINLINE int native_fm_switch(uint32_t data_source) {
+    uint32_t dev = cur()->nfm ? 2500u : 5000u;
+    kc_source_output(0);
+    kc_app_source_status st;
+    uint32_t t = kc_now_ms();
+    while (kc_now_ms() - t < 1000u && kc_source_status(&st) == (int32_t)sizeof(st) &&
+           (st.flags & KC_SRC_OUTPUT))
+        wait_ms(10);
+    int32_t e = native_fm_data(data_source, dev);
+    if (e != 0 && data_source != 3)
+        native_fm_data(3, dev); /* tone rejected: keep talking on the mic */
+    if (kc_source_output(1) != 0) {
+        tx_stop("TX OUTPUT ENABLE FAILED", COL_RED);
+        return 0;
+    }
+    return e == 0;
+}
+
+/* The calibrated limit is only known once a source is configured: if the requested power is above
+ * it (kc_source_output would fail with -ERANGE), reconfigure at the limit for this transmission. */
+static KC_NOINLINE int fit_tx_power(kc_app_source *src, uint32_t dev) {
+    kc_app_source_status st;
+    if (kc_source_status(&st) != (int32_t)sizeof(st) || src->dbm <= st.max_dbm)
+        return 1;
+    src->dbm = st.max_dbm;
+    if (tx_iq_source_config(src, "[hm-pwr]") != 0)
+        return 0;
+    if (native_fm && native_fm_data(3, dev) != 0)
+        return 0;
+    return wait_source_ready(src->modulation);
+}
+
 static KC_NOINLINE void tx_start(void) {
     const memory *m = cur();
     uint64_t hz = talk_hz();
     uint32_t dev = m->nfm ? 2500u : 5000u;
+    if (m->rx_only) {
+        set_status("RECEIVE-ONLY CHANNEL", COL_YELLOW);
+        return;
+    }
     if (have_caps) {
         unsigned p = tx_port() - 1u;
         if (hz < caps.tx_min_hz[p] || hz > caps.tx_max_hz[p]) {
@@ -634,16 +646,12 @@ static KC_NOINLINE void tx_start(void) {
         }
     }
     /* A running receiver keeps the sound device busy, so the mic cannot open (-16). */
-    kc_store_delete("trace.log");
-    trace("tx_start rx_stop");
     if (rx_on) {
         kc_rx_stop();
         rx_on = 0;
     }
-    trace("speaker_close");
     speaker_close();
     wait_ms(100);
-    trace("mic_open");
     if (TX_IQ_VOICE && mic_open() != 0) {
         set_status("MIC OPEN FAILED (SEE CONSOLE)", COL_RED);
         rx_tune();
@@ -654,7 +662,6 @@ static KC_NOINLINE void tx_start(void) {
     kc_app_source src = {.hz = hz, .dbm = cfg.dbm, .port = tx_port(), .modulation = KC_MOD_TX_IQ};
     int32_t e = -95;
     if (TX_IQ_VOICE && (!have_caps || (caps.flags & KC_CAP_TX_IQ))) {
-        trace("source_config tx_iq");
         e = tx_iq_source_config(&src, "[hm]");
     }
     if (e != 0) {
@@ -665,43 +672,49 @@ static KC_NOINLINE void tx_start(void) {
         src.modulation = KC_MOD_FM;
         src.mod_value = dev;
         src.tone_hz = 1750;
-        trace("source_config fm");
         e = tx_iq_source_config(&src, "[hm-fm]");
         if (e == 0) {
-            trace("fm_data mic");
             e = native_fm_data(3, dev);
         }
     }
     const char *fail = 0;
     if (e != 0)
         fail = "TX SOURCE CONFIGURE FAILED (SEE CONSOLE)";
-    else if (trace("wait_ready"), !wait_source_ready(native_fm ? KC_MOD_FM : KC_MOD_TX_IQ))
+    else if (!wait_source_ready(native_fm ? KC_MOD_FM : KC_MOD_TX_IQ))
         fail = "TX SOURCE NOT READY";
-    else if (trace("output_on"), kc_source_output(1) != 0)
+    else if (!fit_tx_power(&src, dev))
+        fail = "TX POWER LIMIT RECONFIGURE FAILED";
+    else if (kc_source_output(1) != 0)
         fail = "TX OUTPUT ENABLE FAILED";
     if (fail) {
-        trace(fail);
         tx_stop(fail, COL_RED);
         return;
     }
-    trace("transmitting");
     tx_start_ms = kc_now_ms();
     burst_end_ms = 0;
-    if (native_fm) {
-        set_status("TRANSMITTING (FIRMWARE FM, NO CTCSS) - F4 STOP, F3 1750 Hz", COL_RED);
-        kc_log("[hm] TX via firmware FM + mic\n");
-        return;
+    if (!native_fm) {
+        nfm_tx_init(&mod, dev, m->ctcss_tx, (float)cfg.mic_gain / 10.0f);
+        tx_written = 0;
+        /* 250 ms of carrier + CTCSS gives the FIFO headroom for screen updates. */
+        nfm_tx_mod(&mod, 0, 4000, tx_pkt.samples, TX_AMPLITUDE);
+        if (tx_write(4000) != 0) {
+            tx_stop("TX IQ WRITE FAILED", COL_RED);
+            return;
+        }
     }
-    nfm_tx_init(&mod, dev, m->ctcss_tx, (float)cfg.mic_gain / 10.0f);
-    tx_written = 0;
-    /* 250 ms of carrier + CTCSS gives the FIFO headroom for screen updates. */
-    nfm_tx_mod(&mod, 0, 4000, tx_pkt.samples, TX_AMPLITUDE);
-    trace("tx_iq_write prefill");
-    if (tx_write(4000) != 0) {
-        tx_stop("TX IQ WRITE FAILED", COL_RED);
+    kc_log(native_fm ? "[hm] TX via firmware FM + mic\n" : "[hm] TX via live TX IQ + software FM\n");
+    if (src.dbm < cfg.dbm) {
+        char t[64];
+        kc_strbuf s;
+        sb_init(&s, t, sizeof(t));
+        sb_str(&s, "TRANSMITTING - POWER LIMITED TO ");
+        sb_i64(&s, src.dbm);
+        sb_str(&s, " dBm ON THIS BAND");
+        set_status(t, COL_RED);
     } else {
-        set_status("TRANSMITTING - F4 TO STOP, F3 FOR 1750 Hz", COL_RED);
-        kc_log("[hm] TX via live TX IQ + software FM\n");
+        set_status(native_fm ? "TRANSMITTING (FIRMWARE FM, NO CTCSS) - RELEASE F4 TO STOP, F3 1750 Hz"
+                             : "TRANSMITTING - RELEASE F4 TO STOP, F3 FOR 1750 Hz",
+                   COL_RED);
     }
 }
 
@@ -711,7 +724,7 @@ static KC_NOINLINE void tx_burst(void) {
         nfm_tx_burst(&mod, 1000);
         return;
     }
-    if (native_fm_data(0, cur()->nfm ? 2500u : 5000u) == 0)
+    if (native_fm_switch(0))
         burst_end_ms = kc_now_ms() + 1000u;
 }
 
@@ -726,7 +739,7 @@ static KC_NOINLINE void tx_pump(void) {
     if (native_fm) {
         if (burst_end_ms && (int32_t)(now - burst_end_ms) >= 0) {
             burst_end_ms = 0;
-            native_fm_data(3, cur()->nfm ? 2500u : 5000u);
+            native_fm_switch(3);
         }
         return;
     }
@@ -1008,7 +1021,7 @@ static KC_NOINLINE void draw_status(void) {
 static KC_NOINLINE void draw_softkeys(void) {
     gfx_softkeys("F1 ZONE >", monitor ? "F2 SQUELCH" : "F2 MONITOR",
                  transmitting ? "F3 1750 Hz" : reverse ? "F3 NORMAL" : "F3 REVERSE",
-                 transmitting ? (ptt_hold ? "F4 HELD" : "F4 END TX") : "F4 PTT TAP/HOLD", "F5 EXIT");
+                 transmitting ? "F4 HELD" : "F4 HOLD PTT", "F5 EXIT");
 }
 
 static KC_NOINLINE void render_all(void) {
@@ -1039,7 +1052,7 @@ static KC_NOINLINE void render_live(void) {
     draw_spectrum();
     draw_status();
     flush_rows(0, 30);
-    flush_rows(140, 280);
+    flush_rows(128, 292); /* from the S-meter bars (y 130) down through the spectrum */
 }
 
 /* ---- Input ---------------------------------------------------------------------------- */
@@ -1289,17 +1302,11 @@ KC_MAIN void kc_main(void) {
     nfm_tables_init();
     have_caps = kc_caps(&caps) == (int32_t)sizeof(caps);
     load_memories();
-    trace_dump();
     load_cfg();
-    if (cfg.dbm == 100) { /* first run: start at the source's maximum, like the profile says */
-        kc_app_source_status st;
-        cfg.dbm = kc_source_status(&st) == (int32_t)sizeof(st) && st.max_dbm < 40 ? st.max_dbm : 0;
-    }
+    if (cfg.dbm > 20) /* older builds stored 100 as "source maximum" */
+        cfg.dbm = 0;
     rx_tune();
     dbg_start();
-#ifdef HM_SELFTEST
-    scan_mode = SCAN_ALL; /* unattended bring-up: sweep every memory and log busy ones */
-#endif
     render_all();
     uint32_t last_draw = kc_now_ms(), last_fft = 0, last_dbg = 0;
 
@@ -1307,7 +1314,9 @@ KC_MAIN void kc_main(void) {
         kc_app_key key;
         int full = 0;
         while (kc_key(&key) == (int32_t)sizeof(key)) {
-            full = 1;
+            int held = (key.code & 0xf000u) == 0x4000u || (key.code & 0xf000u) == 0x2000u;
+            if (!held) /* held/repeat events (e.g. PTT) change nothing visible */
+                full = 1;
             if ((key.code & 0xf000u) != 0x2000u) { /* skip held-key repeats */
                 char kl[48];
                 kc_strbuf ks;
@@ -1346,20 +1355,21 @@ KC_MAIN void kc_main(void) {
                     rx_tune();
                 }
             } else if (key.code == 0x8004) {
-                /* Tap = latching PTT. Holding F4 sends 0x4004 then 0x2004 repeats and no
-                 * release event, so a held PTT ends when the repeats stop. */
-                if (transmitting) {
+                /* Hold-only PTT: a tap (or a touch aimed at F5) never transmits. Holding F4 sends
+                 * 0x8004, 0x4004, then 0x2004 repeats and no release event, so TX starts on the
+                 * held event and ends when the repeats stop. */
+                if (transmitting)
                     tx_stop("TX ENDED", COL_DIM);
-                } else {
-                    ptt_hold = 0;
-                    tx_start();
-                }
-                save_cfg();
+                else
+                    set_status("HOLD F4 TO TRANSMIT", COL_DIM);
             } else if (key.code == 0x4004 || key.code == 0x2004) {
-                if (transmitting) {
-                    ptt_hold = 1;
-                    ptt_last_ms = kc_now_ms();
+                if (!transmitting && key.code == 0x4004) {
+                    tx_start();
+                    save_cfg();
+                    full = 1;
                 }
+                ptt_hold = transmitting;
+                ptt_last_ms = kc_now_ms();
             } else if (key.code == 0x801f) {
                 knob = (knob + 1) % K_COUNT;
             } else if ((key.code & 0xffff0000u) == 0x10000u) { /* any knob (main knob is 0x10002) */
