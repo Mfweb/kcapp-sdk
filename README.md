@@ -1,5 +1,7 @@
 # KC908 App SDK
 
+> **Branch note (`dev`):** `main` tracks the currently released KTOS firmware. This `dev` branch documents and prepares SDK additions for upcoming firmware releases (some behaviors noted below require unreleased development firmware).
+
 Build an app in C, C++, Go or Rust, copy its WebAssembly module to `apps/` on the SD card, then open **Home → Apps** on the KC908. The SDK provides ABI 1 bindings for the display, keys, receiver, signal source and audio. [简体中文](README.zh-CN.md) · [Device benchmarks](BENCHMARKS.md)
 
 ## Build your first app
@@ -59,8 +61,8 @@ Select an app with the knob, then press Enter or F1. F2 rescans the card. On fir
 | System and input | Read the board type, display dimensions, monotonic milliseconds, key codes and signed knob movement. |
 | Display | Write UTF-8 console text or submit RGB565 rectangles to an 800 × 454 surface (including the bottom FN bar area). |
 | Receiver | Configure tuning, span, bandwidth, port (1=P1, 2=P2, or 3=P1+P2 coherent dual RX with `demod=0` on bidirectional boards) and demodulation (including DRM30/DRM+ `demod=19`). Read FFT bins, integer I/Q pairs (or interleaved `[P1_I,P1_Q,P2_I,P2_Q]` quads), decoded PCM, digital status text, ADS-B targets, GPS fixes and DRM status/services/text/configuration (`KC_DRM_*`) when available. Release the receiver when finished. |
-| Signal source & duplex | Query RF port/duplex capabilities (`KC_CAPS`). Configure CW, AM, FM, PM, IQ file, or real-time baseband TX IQ (`KC_MOD_TX_IQ = 5` via `KC_TX_IQ_WRITE` streaming/AWG loop). Supports full-duplex concurrent RX + TX on opposite ports (P1 TX + P2 RX on unidirectional boards; either direction on bidirectional boards) and coherent dual-port TX (`port = 3`, 1–6 GHz direct band on bidirectional boards). |
-| Audio | Open the speaker, built-in microphone or hand-mic input. Transfer mono float32 PCM at a nominal 32 kHz, up to 2,000 frames per call. Drain playback before closing. |
+| Signal source & duplex | Query RF port/duplex capabilities (`KC_CAPS`). Configure CW, AM, FM, PM, IQ file, or real-time baseband TX IQ (`KC_MOD_TX_IQ = 5` via `KC_TX_IQ_WRITE` streaming/AWG loop). Supports full-duplex concurrent RX + TX on opposite ports (P1 TX + P2 RX on unidirectional boards; either direction on bidirectional boards), coherent dual-port TX (`port = 3`, 1–6 GHz direct band on bidirectional boards), and concurrent microphone capture (`KC_SOUND_BOARD_MIC` / `KC_SOUND_HAND_MIC`) + live TX IQ (`KC_MOD_TX_IQ`) on custom FPGA firmware. For `KC_SOURCE_FM_DATA`, `bitrate` (`1200`/`9600`) is required only for `TX_APRS` (`source = 1`); non-APRS FM sources accept `bitrate = 0`. |
+| Audio | Open the speaker, built-in microphone or hand-mic input. Transfer mono float32 PCM at a nominal 32 kHz, up to 2,000 frames per call. Drain playback before closing. Built-in/hand mic can coexist with live TX IQ (`KC_MOD_TX_IQ`) in either open/start order. |
 | Sensors & clock | Read-only magnetic heading, tilt/accelerometer, magnetometer, barometric pressure, altitude, temperatures (`KC_SENSORS`), and UTC wall-clock + timezone offset (`KC_WALLTIME`). |
 | Sandboxed storage | Isolated per-app persistent directory `apps/data/<app>/` with flat ASCII leaf names, 256 KiB max per file, 32 files / 2 MiB max per app, atomic writes via `kc_sd_lease` off the UI thread, and zero direct filesystem access in the unprivileged Wasm worker. |
 | USB3 debugging | Upload verified WebAssembly v1 `.kcapp` modules (<= 4 MiB), launch/stop inside the standard sandbox, and tail guest `KC_CONSOLE` output (works in graphics mode too) via `ktos-mcp` (`app_upload`, `app_launch`, `app_stop`, `app_console`, or `-app-upload -app-run -app-tail`). |
@@ -69,7 +71,9 @@ ABI 1 uses little-endian values. Successful reads return bytes, control calls re
 
 For continuous DSP, configure raw IQ and call C `kc_iq_wait`, Go `WaitIQ`, or Rust `wait_iq` in a loop. The first wait subscribes. A wait returns the oldest queued block or sleeps until a block arrives. A wait that times out after about 250 ms returns `-11`. The queue holds 128 blocks and discards the oldest on overflow. Check consecutive sequence numbers (modulo 2³²) for gaps. The block count and sample rate determine the buffered duration. Retuning resets the queue. This call requires firmware with buffered IQ support.
 
-To play a software demodulator live, configure raw IQ first, then open the speaker once IQ is arriving. Submit mono PCM at 32 kHz while continuing to consume IQ and retain unwritten audio for retry. Close the speaker and stop the receiver when done.
+To play a software demodulator live, configure single-port raw IQ (`demod = 0`, `port = 1` or `2`) first, then open the speaker once IQ is arriving. Submit mono PCM at 32 kHz while continuing to consume IQ and retain unwritten audio for retry. On upcoming firmware (`dev` / next release), retuning while staying in single-port raw IQ keeps the companion speaker open transparently: `speaker_write` returns `-11` (`-EAGAIN`) and `sound_drain` returns `0` during the brief retune pause, and playback reopens automatically once IQ resumes (no manual close/reopen needed). Switching to `demod != 0` or `port = 3` while the companion speaker is open returns `-16` (`-EBUSY`); close the speaker first before leaving single-port raw IQ.
+
+For software voice/CTCSS/digital TX on upcoming firmware (`dev` / next release), board mic (`2`) and hand mic (`3`) can run concurrently with live baseband TX IQ (`KC_MOD_TX_IQ = 5`) in either start/stop order, including multiple TX re-keys while the mic remains open. Non-live-IQ transmit modes (CW/AM/FM/PM/IQ file), standalone speaker playback, and full-duplex RX+TX remain mutually exclusive with microphone capture (`-16`). When using `KC_SOURCE_FM_DATA`, `bitrate` (`1200` or `9600`) is validated only for `TX_APRS` (`source = 1`); internal tone, SSTV, mic, and voice WAV sources accept `bitrate = 0`.
 
 ## Performance and tests
 
