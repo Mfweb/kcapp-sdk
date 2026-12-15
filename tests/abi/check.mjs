@@ -124,12 +124,31 @@ for (const file of process.argv.slice(2)) {
                 assert.deepEqual([v.getInt16(16, true), v.getInt16(18, true), v.getInt16(20, true), v.getInt16(22, true)], [16384, -8192, -16384, 8192]);
                 return 2;
             case 14: assert.equal(size,0); throw exited;
+            case 40:
+                assert.equal(size,16);
+                v.setUint32(4,40000000,true);
+                return size;
+            case 41:
+                assert.equal(size,20);
+                assert.deepEqual([0,4,8,12,16].map(i=>v.getInt32(i,true)),[3,5000,0,-20,600]);
+                return 0;
+            case 42:
+                assert.equal(size,1052);
+                v.setUint32(8,2,true);
+                v.setUint32(28,0,true);
+                v.setUint32(32,0x80000001,true);
+                return 36;
+            case 43:
+                assert.equal(size,8);
+                assert.equal(v.getUint32(0,true),0);
+                assert.equal(v.getUint32(4,true),0xffffffff);
+                return 0;
             default: assert.fail("unexpected operation "+op);
             }
         }
     }});
     try { instance.exports.kc_main(); assert.fail("guest returned before Exit"); }
     catch (err) { if (err !== exited) throw err; }
-    assert.deepEqual(seen, [1,2,3,4,5,6,7,8,9,10,27,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,20,21,28,29,30,32,31,33,34,35,36,37,38,39,14]);
-    console.log(file + " PASS (39 ABI calls)");
+    assert.deepEqual(seen, [1,2,3,4,5,6,7,8,9,10,27,11,12,13,15,16,17,18,19,20,21,22,23,24,25,26,20,21,28,29,30,32,31,33,34,35,36,37,38,39,40,41,42,43,14]);
+    console.log(file + " PASS (43 ABI calls)");
 }

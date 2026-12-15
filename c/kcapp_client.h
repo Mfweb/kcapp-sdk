@@ -32,6 +32,24 @@ typedef struct {
     uint16_t data[(KC_PACKET_MAX - 8) / 2];
 } kc_pixel_packet;
 
+#ifndef KC_MODEM_CLIENT_DEFINED
+#define KC_MODEM_CLIENT_DEFINED
+static inline int32_t kc_modem_caps(kc_app_modem_caps *out) {
+    return kc_call(KC_MODEM_CAPS, out, sizeof(*out));
+}
+static inline int32_t kc_modem_config(const kc_app_modem_rx *cfg) {
+    return kc_call(KC_MODEM_RX_CONFIG, (void *)cfg, sizeof(*cfg));
+}
+static inline int32_t kc_modem_read(kc_app_modem_batch *out) {
+    return kc_call(KC_MODEM_READ, out, sizeof(*out));
+}
+static inline int32_t kc_modem_load(const uint32_t *words, uint32_t count) {
+    if (!words || !count || count > KC_MODEM_MAX_WORDS)
+        return -22;
+    return kc_call(KC_MODEM_TX_LOAD, (void *)words, count * 4u);
+}
+#endif
+
 static inline int32_t kc_info(kc_app_info *out) {
     return kc_call(KC_INFO, out, sizeof(*out));
 }

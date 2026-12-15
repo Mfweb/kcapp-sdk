@@ -383,4 +383,44 @@ func TxIQWrite(p *TxIQPacket) int32 {
 	}
 	return host(39, unsafe.Pointer(p), uint32(unsafe.Sizeof(p.Header))+p.Header.Count*4)
 }
+
+const (
+	ModBPSK       = 6
+	ModDBPSK      = 7
+	ModemWeak     = 1
+	ModemMaxWords = 256
+)
+const (
+	ModemOff = iota
+	ModemOOK
+	Modem2FSK
+	Modem4FSK
+	ModemDBPSK
+	ModemDQPSK
+	ModemBPSK
+	ModemQPSK
+)
+
+type ModemCaps struct{ Version, ClockHz, RxMask, TxMask uint32 }
+type ModemRx struct {
+	Mode, Baud, Flags uint32
+	Low               int32
+	High              uint32
+}
+type ModemHeader struct{ Mode, Baud, Count, FIFOLost, IngressLost, SoftwareLost, Epoch uint32 }
+type ModemBatch struct {
+	Header ModemHeader
+	Words  [ModemMaxWords]uint32
+}
+
+func ReadModemCaps(out *ModemCaps) int32 { return fixed(40, out) }
+func ModemConfigure(cfg *ModemRx) int32  { return fixed(41, cfg) }
+func ModemRead(out *ModemBatch) int32    { return fixed(42, out) }
+func ModemLoad(words []uint32) int32 {
+	if len(words) == 0 || len(words) > ModemMaxWords {
+		return -22
+	}
+	return host(43, unsafe.Pointer(&words[0]), uint32(len(words))*4)
+}
+
 func Exit() { host(14, nil, 0); panic("KC_EXIT returned") }

@@ -92,5 +92,13 @@ func main() {
 		caps.DualTxMaxHz != 6000000000 || k.TxIQWrite(&txiq) != 2 {
 		panic("caps/tx_iq ABI")
 	}
+	var mc k.ModemCaps
+	var batch k.ModemBatch
+	cfg := k.ModemRx{Mode: k.Modem4FSK, Baud: 5000, Low: -20, High: 600}
+	if k.ReadModemCaps(&mc) != 16 || mc.ClockHz != 40000000 || k.ModemConfigure(&cfg) != 0 ||
+		k.ModemRead(&batch) != 36 || batch.Header.Count != 2 || batch.Words[0] != 0 ||
+		batch.Words[1] != 0x80000001 || k.ModemLoad([]uint32{0, 0xffffffff}) != 0 || k.ModemLoad(nil) != -22 {
+		panic("modem ABI")
+	}
 	k.Exit()
 }

@@ -75,11 +75,44 @@ To play a software demodulator live, configure single-port raw IQ (`demod = 0`, 
 
 For software voice/CTCSS/digital TX on upcoming firmware (`dev` / next release), board mic (`2`) and hand mic (`3`) can run concurrently with live baseband TX IQ (`KC_MOD_TX_IQ = 5`) in either start/stop order, including multiple TX re-keys while the mic remains open. Non-live-IQ transmit modes (CW/AM/FM/PM/IQ file), standalone speaker playback, and full-duplex RX+TX remain mutually exclusive with microphone capture (`-16`). When using `KC_SOURCE_FM_DATA`, `bitrate` (`1200` or `9600`) is validated only for `TX_APRS` (`source = 1`); internal tone, SSTV, mic, and voice WAV sources accept `bitrate = 0`.
 
+## RADIO FPGA modem
+
+These calls need a matching development firmware and RADIO image. ABI 1 calls 1–39 keep their numbers. Query `kc_modem_caps` (40) before use. `clock_hz` is the effective sample clock. Bit *n* in `rx_mask` selects receive mode *n*. Bit *n* in `tx_mask` selects source modulation *n*. These masks describe hardware support. Port availability, calibration, ownership and output permissions still apply.
+
+### Receive
+
+[The passive C example](c/examples/modem_rx.c) prints 64 raw DBPSK decisions. Select a single RX port and configure the tuned receiver with `demod = 1` before calling `kc_modem_config` (41). This borrows the FM frontend. Use `mode = 0` to restore its normal channel filter. Retry `-EAGAIN` during tuning. Set unused fields to zero.
+
+| Mode | Configuration | Raw 32-bit record |
+|---|---|---|
+| 1 OOK | 24-bit magnitude thresholds, low < high | Previous level in bit 24, saturated run length in bits 23–0 |
+| 2 2FSK | Signed 16-bit center in low | Decision in bit 16, signed soft value in bits 15–0 |
+| 3 4FSK | Same center, positive 16-bit outer threshold in high | Gray decision in bits 17–16, signed soft value in bits 15–0 |
+| 4 DBPSK | Optional `KC_MODEM_WEAK` flag | Bit 26, signed real and imaginary values in bits 25–13 and 12–0 |
+| 5 DQPSK | Default flags | Bits 27–26, same soft values as DBPSK |
+| 6 BPSK | Optional `KC_MODEM_WEAK` flag | Bit 31, signed I and Q in bits 29–15 and 14–0 |
+| 7 QPSK | Default flags | Bits 31–30, same soft values as BPSK |
+
+`kc_modem_read` (42) returns a 28-byte header and up to 256 words. A header alone means the queue is empty. Zero is a valid record. A larger buffer passed to `kc_call(KC_MODEM_READ, ...)` can receive up to 4,096 words. Check `epoch`, `fifo_lost`, `ingress_lost` and `software_lost` on each read. Resynchronize after a change. A saturated FIFO loss count of 16,383 requires restarting the capture. Applications handle framing, carrier ambiguity and error correction.
+
+### Transmit
+
+Configure the existing signal source with `KC_MOD_BPSK` (6) or `KC_MOD_DBPSK` (7), baud in `tone_hz`, and zero in `mod_value` and `iq_swap`. Wait for `KC_SRC_READY`. Call `kc_modem_load(words, count)` (43) with 1–256 complete 32-bit words. The sequence repeats without padding, least significant bit first. Loading leaves RF off. Use the existing authorized `kc_source_output(1)` call to request output, check `kc_source_status` for `KC_SRC_OUTPUT` or errors, and always stop via `kc_source_stop()`. Reload before each start. Use opposite ports for simultaneous receive and transmit.
+
+Both directions use 8 samples per symbol. For OOK, a run of 8 samples is one nominal symbol. Choose 1,000–62,500 Bd with an exact divider `clock_hz / (8 * baud)`. RX requires an even divider from 8 to 16,384. TX requires an integer from 64 to 16,384. At 40 MHz, 5,000 Bd gives 1,000 in each direction. Unsupported rates return `-ERANGE`.
+
+| C / C++ | TinyGo | Rust |
+|---|---|---|
+| `kc_modem_caps` | `ReadModemCaps` | `modem_caps` |
+| `kc_modem_config` | `ModemConfigure` | `modem_config` |
+| `kc_modem_read` | `ModemRead` | `modem_read` |
+| `kc_modem_load` | `ModemLoad` | `modem_load` |
+
 ## Performance and tests
 
 On one KC908, five paired runs gave median AOT times of **202 ms** for 12 million integer updates, **137 ms** for a single-precision FIR and **465 ms** for 128 MiB of logical memory traffic. The display test submitted **4.36 full frames/s**, and the receiver app collected **24.45 FFT frames/s**. The compute example took **54.55 s** to launch cold and **0.24–0.25 s** from cache. The benchmark report describes workloads, reference builds, data delivery and audio results. [Measurements and reproduction](BENCHMARKS.md)
 
-Run `python tests/test_metadata.py` for metadata checks, and compile/run `tests/test_apps_dsp.c` for host-side DSP tests. With the three language toolchains and Node.js installed, `python tests/abi/run.py` builds all three ABI clients and checks the data layouts for all 39 operations.
+Run `python tests/test_metadata.py` for metadata checks, and compile/run `tests/test_apps_dsp.c` for host-side DSP tests. With the three language toolchains and Node.js installed, `python tests/abi/run.py` builds all three ABI clients and checks the data layouts for all 43 operations.
 
 ## App Examples
 

@@ -48,7 +48,11 @@ enum kc_app_op {
     KC_DRM_TEXT,
     KC_DRM_CONFIG,
     KC_CAPS,
-    KC_TX_IQ_WRITE
+    KC_TX_IQ_WRITE,
+    KC_MODEM_CAPS,
+    KC_MODEM_RX_CONFIG,
+    KC_MODEM_READ,
+    KC_MODEM_TX_LOAD
 };
 enum { KC_WIDTH = 800, KC_HEIGHT = 454, KC_PACKET_MAX = 32768 };
 enum { KC_PORT_P1 = 1, KC_PORT_P2 = 2, KC_PORT_BOTH = 3 };
@@ -58,8 +62,46 @@ enum {
     KC_MOD_FM = 2,
     KC_MOD_PM = 3,
     KC_MOD_IQ_FILE = 4,
-    KC_MOD_TX_IQ = 5
+    KC_MOD_TX_IQ = 5,
+    KC_MOD_BPSK = 6,
+    KC_MOD_DBPSK = 7
 };
+
+/* RADIO hardware modem. RX modes are independent of source modulation IDs. */
+enum {
+    KC_MODEM_OFF,
+    KC_MODEM_OOK,
+    KC_MODEM_2FSK,
+    KC_MODEM_4FSK,
+    KC_MODEM_DBPSK,
+    KC_MODEM_DQPSK,
+    KC_MODEM_BPSK,
+    KC_MODEM_QPSK
+};
+enum { KC_MODEM_WEAK = 1, KC_MODEM_MAX_WORDS = 256, KC_MODEM_MAX_RX_WORDS = 4096 };
+typedef struct {
+    uint32_t version, clock_hz, rx_mask, tx_mask; /* bit n = RX mode or source ID n */
+} kc_app_modem_caps;
+/* Configure single-port FM RX first. mode=0 restores the normal FM plan.
+ * OOK: low/high magnitude. FSK: signed center and outer threshold (4FSK).
+ * PSK: thresholds zero. WEAK applies only to BPSK and DBPSK. */
+typedef struct {
+    uint32_t mode, baud, flags;
+    int32_t low;
+    uint32_t high;
+} kc_app_modem_rx;
+/* READ returns sizeof(header) + count*4 bytes, including valid zero words.
+ * Larger READ buffers can hold up to KC_MODEM_MAX_RX_WORDS after the header.
+ * Loss counters are relative to this run. Resynchronize on any change or new epoch.
+ * TX: source.tone_hz = baud, mod_value = iq_swap = 0. TX_LOAD accepts
+ * 1..256 cyclic uint32_t words, LSB first. Only SOURCE_OUTPUT arms RF. */
+typedef struct {
+    uint32_t mode, baud, count, fifo_lost, ingress_lost, software_lost, epoch;
+} kc_app_modem_header;
+typedef struct {
+    kc_app_modem_header header;
+    uint32_t words[KC_MODEM_MAX_WORDS];
+} kc_app_modem_batch;
 typedef struct {
     uint32_t abi, width, height, board;
 } kc_app_info;
@@ -284,7 +326,8 @@ static inline int kc_app_writes(unsigned op) {
            op == KC_SOURCE_CONFIG || op == KC_SOURCE_OUTPUT || op == KC_SOURCE_IQ_SLICE ||
            op == KC_SOURCE_FM_DATA || op == KC_SOUND_OPEN || op == KC_SPEAKER_WRITE ||
            op == KC_STORE_READ || op == KC_STORE_WRITE || op == KC_STORE_DELETE ||
-           op == KC_DRM_CONFIG || op == KC_TX_IQ_WRITE;
+           op == KC_DRM_CONFIG || op == KC_TX_IQ_WRITE || op == KC_MODEM_RX_CONFIG ||
+           op == KC_MODEM_TX_LOAD;
 }
 /* KC_SCREEN payload is uint32_t: 0 text, 1 RGB565. KC_KEY knob code = 0x10000 + index. */
 #ifdef __wasm__

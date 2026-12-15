@@ -669,6 +669,73 @@ pub fn tx_iq_write(packet: &TxIqPacket) -> i32 {
         )
     }
 }
+pub const MOD_BPSK: u32 = 6;
+pub const MOD_DBPSK: u32 = 7;
+pub const MODEM_WEAK: u32 = 1;
+pub const MODEM_MAX_WORDS: usize = 256;
+pub const MODEM_OFF: u32 = 0;
+pub const MODEM_OOK: u32 = 1;
+pub const MODEM_2FSK: u32 = 2;
+pub const MODEM_4FSK: u32 = 3;
+pub const MODEM_DBPSK: u32 = 4;
+pub const MODEM_DQPSK: u32 = 5;
+pub const MODEM_BPSK: u32 = 6;
+pub const MODEM_QPSK: u32 = 7;
+
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct ModemCaps {
+    pub version: u32,
+    pub clock_hz: u32,
+    pub rx_mask: u32,
+    pub tx_mask: u32,
+}
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct ModemRx {
+    pub mode: u32,
+    pub baud: u32,
+    pub flags: u32,
+    pub low: i32,
+    pub high: u32,
+}
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct ModemHeader {
+    pub mode: u32,
+    pub baud: u32,
+    pub count: u32,
+    pub fifo_lost: u32,
+    pub ingress_lost: u32,
+    pub software_lost: u32,
+    pub epoch: u32,
+}
+#[repr(C)]
+pub struct ModemBatch {
+    pub header: ModemHeader,
+    pub words: [u32; MODEM_MAX_WORDS],
+}
+pub fn modem_caps(out: &mut ModemCaps) -> i32 {
+    read(40, out)
+}
+pub fn modem_config(cfg: &ModemRx) -> i32 {
+    write(41, cfg)
+}
+pub fn modem_read(out: &mut ModemBatch) -> i32 {
+    read(42, out)
+}
+pub fn modem_load(words: &[u32]) -> i32 {
+    if words.is_empty() || words.len() > MODEM_MAX_WORDS {
+        return -22;
+    }
+    unsafe {
+        call(
+            43,
+            words.as_ptr().cast::<u8>().cast_mut(),
+            (words.len() * 4) as u32,
+        )
+    }
+}
 pub fn exit() -> ! {
     unsafe {
         call(14, ptr::null_mut(), 0);

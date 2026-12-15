@@ -200,6 +200,29 @@ pub extern "C" fn kc_main() {
             && caps.dual_tx_max_hz == 6000000000
             && k::tx_iq_write(&txiq) == 2
     );
+    let mut mc = k::ModemCaps::default();
+    let cfg = k::ModemRx {
+        mode: k::MODEM_4FSK,
+        baud: 5000,
+        flags: 0,
+        low: -20,
+        high: 600,
+    };
+    let mut batch = k::ModemBatch {
+        header: k::ModemHeader::default(),
+        words: [0; 256],
+    };
+    assert!(
+        k::modem_caps(&mut mc) == 16
+            && mc.clock_hz == 40000000
+            && k::modem_config(&cfg) == 0
+            && k::modem_read(&mut batch) == 36
+            && batch.header.count == 2
+            && batch.words[0] == 0
+            && batch.words[1] == 0x80000001
+            && k::modem_load(&[0, u32::MAX]) == 0
+            && k::modem_load(&[]) == -22
+    );
     k::exit()
 }
 #[panic_handler]

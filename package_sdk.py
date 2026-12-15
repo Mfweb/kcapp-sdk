@@ -15,7 +15,7 @@ FILES = (
     "c/bench/report.h", "c/bench/compute.c", "c/bench/display.c", "c/bench/receive.c",
     "c/bench/media.c", "c/bench/make_assets.py", "c/bench/sound.c", "c/bench/source.c",
     "c/kcapp.h", "c/kcapp_client.h", "c/kcapp_lvgl.h", "c/examples/hello.c",
-    "c/examples/receiver.c", "c/examples/modes.c", "c/examples/shift_exit.c",
+    "c/examples/receiver.c", "c/examples/modem_rx.c", "c/examples/modes.c", "c/examples/shift_exit.c",
     "c/apps/kcapp_gfx.h", "c/apps/sat_math.h", "c/apps/sat_tracker.c",
     "c/apps/ism_decode.h", "c/apps/ism_analyzer.c",
     "c/apps/audio_dsp.h", "c/apps/audio_scope.c", "go/go.mod",

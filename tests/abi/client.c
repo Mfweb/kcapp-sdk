@@ -82,5 +82,13 @@ KC_MAIN void kc_main(void) {
         caps.dual_tx_min_hz != 1000000001ull || caps.dual_tx_max_hz != 6000000000ull ||
         kc_tx_iq_write(&txiq) != 2)
         __builtin_trap();
+    kc_app_modem_caps mc;
+    kc_app_modem_rx cfg = {KC_MODEM_4FSK, 5000, 0, -20, 600};
+    kc_app_modem_batch batch;
+    uint32_t words[] = {0, 0xffffffff};
+    if (kc_modem_caps(&mc) != 16 || mc.clock_hz != 40000000 || kc_modem_config(&cfg) ||
+        kc_modem_read(&batch) != 36 || batch.header.count != 2 || batch.words[0] ||
+        batch.words[1] != 0x80000001u || kc_modem_load(words, 2) || kc_modem_load(words, 0) != -22)
+        __builtin_trap();
     kc_exit();
 }
