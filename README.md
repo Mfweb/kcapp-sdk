@@ -49,6 +49,8 @@ Edits preserve omitted fields. An empty string removes that field. Use `-o other
 | Display name | `kcapp.title` | 95 |
 | Author | `kcapp.author` | 63 |
 | Version | `kcapp.version` | 31 |
+| App type | `kcapp.type` (`app` or `demod`) | 15 |
+| Demod category | `kcapp.demod.category` (`analog`, `voice`, `broadcast`, `nav`) | 15 |
 
 A section's payload after its section name is the UTF-8 text, with no trailing NUL. Version is display text and accepts values such as `2026.11` or `v1.0-beta`. The SDK checks lengths, leading/trailing ASCII spaces and control characters. Earlier firmware with display-name support can still read the title. A metadata edit changes the module's content and may trigger compilation on its next launch.
 
@@ -107,6 +109,12 @@ Both directions use 8 samples per symbol. For OOK, a run of 8 samples is one nom
 | `kc_modem_config` | `ModemConfigure` | `modem_config` |
 | `kc_modem_read` | `ModemRead` | `modem_read` |
 | `kc_modem_load` | `ModemLoad` | `modem_load` |
+
+## Receiver Demodulator Apps
+
+Tag a `.kcapp` as a Receiver-hosted demodulator with `app_name.py --type demod --demod-category <analog|voice|broadcast|nav>`. Demodulator apps appear in both **Home → Apps** (with a `Demod` badge; opening them jumps to Receiver **MODU → Demod Mode** focused on the app) and the Receiver **Demod Mode** picker (with a `KCApp` marker).
+
+While running inside Receiver mode, the live spectrum, waterfall, tuning, and S-meter keep running, and **all RF transmit operations are disabled by default** (returning `-EPERM` / `-1`, with TX capabilities masked to zero). Use opcodes 44–49 (`kc_demod_state`, `kc_demod_config`, `kc_demod_menu_set`, `kc_demod_overlay`, `kc_demod_event`, `kc_demod_overlay_text`) to read tuning/signal state, set IF bandwidth or source tap, customize the Receiver **MODU** and **AF** menus (up to 8 items each with value-list pickers, toggles, actions, or overlay triggers), and pop up a floating overlay window with RGB565 graphics or text plus custom **F1–F4** softkeys (**F5 is always reserved as Back**). See [rust/examples/demod_fm.rs](rust/examples/demod_fm.rs) for a complete working FM/AM demodulator example.
 
 ## Performance and tests
 

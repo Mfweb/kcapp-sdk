@@ -52,7 +52,13 @@ enum kc_app_op {
     KC_MODEM_CAPS,
     KC_MODEM_RX_CONFIG,
     KC_MODEM_READ,
-    KC_MODEM_TX_LOAD
+    KC_MODEM_TX_LOAD,
+    KC_DEMOD_STATE,
+    KC_DEMOD_CONFIG,
+    KC_DEMOD_MENU_SET,
+    KC_DEMOD_OVERLAY,
+    KC_DEMOD_EVENT,
+    KC_DEMOD_OVERLAY_TEXT
 };
 enum { KC_WIDTH = 800, KC_HEIGHT = 454, KC_PACKET_MAX = 32768 };
 enum { KC_PORT_P1 = 1, KC_PORT_P2 = 2, KC_PORT_BOTH = 3 };
@@ -321,13 +327,98 @@ enum {
 typedef struct {
     uint32_t sample_rate_hz, count, flags, reserved;
 } kc_app_tx_iq;
+/* Receiver-hosted demodulator extension (kcapp.type = "demod", kcapp.demod.category =
+ * analog|voice|broadcast|nav). TX functions are disabled and return -EPERM by default. */
+enum {
+    KC_DEMOD_CAT_ANALOG = 0,
+    KC_DEMOD_CAT_VOICE = 1,
+    KC_DEMOD_CAT_BROADCAST = 2,
+    KC_DEMOD_CAT_NAV = 3
+};
+enum {
+    KC_DEMOD_FLAG_RUNNING = 1,
+    KC_DEMOD_FLAG_DEMOD_OFF = 2,
+    KC_DEMOD_FLAG_MUTED = 4,
+    KC_DEMOD_FLAG_OVERLAY_OPEN = 8,
+    KC_DEMOD_FLAG_SIGNAL_VALID = 16,
+    KC_DEMOD_FLAG_TX_DISABLED = 32
+};
+typedef struct {
+    uint64_t center_hz, demod_hz;
+    uint32_t span_hz, bandwidth_hz, port, flags;
+    int32_t signal_dbm_x10;
+    uint32_t volume_pct;
+    uint16_t overlay_w, overlay_h;
+    uint32_t reserved;
+} kc_app_demod_state;
+enum {
+    KC_DEMOD_CFG_BANDWIDTH = 1,
+    KC_DEMOD_CFG_SOURCE = 2,
+    KC_DEMOD_CFG_STATUS = 4,
+    KC_DEMOD_CFG_BW_DISPLAY = 8,
+    KC_DEMOD_STATUS_MAX = 96
+};
+typedef struct {
+    uint32_t mask, bandwidth_hz, source_mode, bw_display;
+    char status_text[KC_DEMOD_STATUS_MAX];
+} kc_app_demod_config;
+enum {
+    KC_MENU_TARGET_MODU = 0,
+    KC_MENU_TARGET_AF = 1,
+    KC_MENU_MAX_ITEMS = 8,
+    KC_MENU_MAX_OPTIONS = 12,
+    KC_MENU_LABEL_MAX = 24,
+    KC_MENU_VALUE_MAX = 20,
+    KC_MENU_ITEM_CHOICE = 0,
+    KC_MENU_ITEM_ACTION = 1,
+    KC_MENU_ITEM_OVERLAY = 2,
+    KC_MENU_FLAG_CYCLE = 1
+};
+typedef struct {
+    uint8_t id, kind, flags, option_count;
+    uint8_t selected, reserved[3];
+    char label[KC_MENU_LABEL_MAX];
+    char options[KC_MENU_MAX_OPTIONS][KC_MENU_VALUE_MAX];
+} kc_app_menu_item;
+typedef struct {
+    uint32_t target, count;
+    kc_app_menu_item items[KC_MENU_MAX_ITEMS];
+} kc_app_menu;
+enum {
+    KC_OVERLAY_FLAG_VISIBLE = 1,
+    KC_OVERLAY_FLAG_UPDATE_ONLY = 2,
+    KC_OVERLAY_FLAG_GRAPHICS = 4,
+    KC_OVERLAY_TITLE_MAX = 32,
+    KC_OVERLAY_STATUS_MAX = 48,
+    KC_OVERLAY_SOFT_MAX = 24,
+    KC_OVERLAY_TEXT_MAX = 2048
+};
+typedef struct {
+    uint32_t flags;
+    uint16_t x, y, w, h;
+    char title[KC_OVERLAY_TITLE_MAX];
+    char status[KC_OVERLAY_STATUS_MAX];
+    char soft[4][KC_OVERLAY_SOFT_MAX]; /* F1..F4 labels; F5 is always reserved as Back. */
+} kc_app_overlay;
+enum {
+    KC_DEMOD_EVT_MENU = 1,
+    KC_DEMOD_EVT_SOFTKEY = 2,
+    KC_DEMOD_EVT_OVERLAY = 3,
+    KC_DEMOD_EVT_TUNE = 4,
+    KC_DEMOD_EVT_TOUCH = 5
+};
+typedef struct {
+    uint32_t kind, target, item_id;
+    int32_t value, extra;
+} kc_app_demod_event;
 static inline int kc_app_writes(unsigned op) {
     return op == KC_CONSOLE || op == KC_SCREEN || op == KC_PIXELS || op == KC_RX_CONFIG ||
            op == KC_SOURCE_CONFIG || op == KC_SOURCE_OUTPUT || op == KC_SOURCE_IQ_SLICE ||
            op == KC_SOURCE_FM_DATA || op == KC_SOUND_OPEN || op == KC_SPEAKER_WRITE ||
            op == KC_STORE_READ || op == KC_STORE_WRITE || op == KC_STORE_DELETE ||
            op == KC_DRM_CONFIG || op == KC_TX_IQ_WRITE || op == KC_MODEM_RX_CONFIG ||
-           op == KC_MODEM_TX_LOAD;
+           op == KC_MODEM_TX_LOAD || op == KC_DEMOD_CONFIG || op == KC_DEMOD_MENU_SET ||
+           op == KC_DEMOD_OVERLAY || op == KC_DEMOD_OVERLAY_TEXT;
 }
 /* KC_SCREEN payload is uint32_t: 0 text, 1 RGB565. KC_KEY knob code = 0x10000 + index. */
 #ifdef __wasm__

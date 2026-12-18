@@ -736,6 +736,193 @@ pub fn modem_load(words: &[u32]) -> i32 {
         )
     }
 }
+
+pub const DEMOD_CAT_ANALOG: u32 = 0;
+pub const DEMOD_CAT_VOICE: u32 = 1;
+pub const DEMOD_CAT_BROADCAST: u32 = 2;
+pub const DEMOD_CAT_NAV: u32 = 3;
+
+pub const DEMOD_FLAG_RUNNING: u32 = 1;
+pub const DEMOD_FLAG_DEMOD_OFF: u32 = 2;
+pub const DEMOD_FLAG_MUTED: u32 = 4;
+pub const DEMOD_FLAG_OVERLAY_OPEN: u32 = 8;
+pub const DEMOD_FLAG_SIGNAL_VALID: u32 = 16;
+pub const DEMOD_FLAG_TX_DISABLED: u32 = 32;
+
+pub const DEMOD_CFG_BANDWIDTH: u32 = 1;
+pub const DEMOD_CFG_SOURCE: u32 = 2;
+pub const DEMOD_CFG_STATUS: u32 = 4;
+pub const DEMOD_CFG_BW_DISPLAY: u32 = 8;
+pub const DEMOD_STATUS_MAX: usize = 96;
+
+pub const MENU_TARGET_MODU: u32 = 0;
+pub const MENU_TARGET_AF: u32 = 1;
+pub const MENU_MAX_ITEMS: usize = 8;
+pub const MENU_MAX_OPTIONS: usize = 12;
+pub const MENU_LABEL_MAX: usize = 24;
+pub const MENU_VALUE_MAX: usize = 20;
+pub const MENU_ITEM_CHOICE: u8 = 0;
+pub const MENU_ITEM_ACTION: u8 = 1;
+pub const MENU_ITEM_OVERLAY: u8 = 2;
+pub const MENU_FLAG_CYCLE: u8 = 1;
+
+pub const OVERLAY_FLAG_VISIBLE: u32 = 1;
+pub const OVERLAY_FLAG_UPDATE_ONLY: u32 = 2;
+pub const OVERLAY_FLAG_GRAPHICS: u32 = 4;
+pub const OVERLAY_TITLE_MAX: usize = 32;
+pub const OVERLAY_STATUS_MAX: usize = 48;
+pub const OVERLAY_SOFT_MAX: usize = 24;
+pub const OVERLAY_TEXT_MAX: usize = 2048;
+
+pub const DEMOD_EVT_MENU: u32 = 1;
+pub const DEMOD_EVT_SOFTKEY: u32 = 2;
+pub const DEMOD_EVT_OVERLAY: u32 = 3;
+pub const DEMOD_EVT_TUNE: u32 = 4;
+pub const DEMOD_EVT_TOUCH: u32 = 5;
+
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct DemodState {
+    pub center_hz: u64,
+    pub demod_hz: u64,
+    pub span_hz: u32,
+    pub bandwidth_hz: u32,
+    pub port: u32,
+    pub flags: u32,
+    pub signal_dbm_x10: i32,
+    pub volume_pct: u32,
+    pub overlay_w: u16,
+    pub overlay_h: u16,
+    pub reserved: u32,
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct DemodConfig {
+    pub mask: u32,
+    pub bandwidth_hz: u32,
+    pub source_mode: u32,
+    pub bw_display: u32,
+    pub status_text: [u8; DEMOD_STATUS_MAX],
+}
+impl Default for DemodConfig {
+    fn default() -> Self {
+        Self {
+            mask: 0,
+            bandwidth_hz: 0,
+            source_mode: 0,
+            bw_display: 0,
+            status_text: [0; DEMOD_STATUS_MAX],
+        }
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct MenuItem {
+    pub id: u8,
+    pub kind: u8,
+    pub flags: u8,
+    pub option_count: u8,
+    pub selected: u8,
+    pub reserved: [u8; 3],
+    pub label: [u8; MENU_LABEL_MAX],
+    pub options: [[u8; MENU_VALUE_MAX]; MENU_MAX_OPTIONS],
+}
+impl Default for MenuItem {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            kind: 0,
+            flags: 0,
+            option_count: 0,
+            selected: 0,
+            reserved: [0; 3],
+            label: [0; MENU_LABEL_MAX],
+            options: [[0; MENU_VALUE_MAX]; MENU_MAX_OPTIONS],
+        }
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct Menu {
+    pub target: u32,
+    pub count: u32,
+    pub items: [MenuItem; MENU_MAX_ITEMS],
+}
+impl Default for Menu {
+    fn default() -> Self {
+        Self {
+            target: 0,
+            count: 0,
+            items: [MenuItem::default(); MENU_MAX_ITEMS],
+        }
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct Overlay {
+    pub flags: u32,
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+    pub title: [u8; OVERLAY_TITLE_MAX],
+    pub status: [u8; OVERLAY_STATUS_MAX],
+    pub soft: [[u8; OVERLAY_SOFT_MAX]; 4],
+}
+impl Default for Overlay {
+    fn default() -> Self {
+        Self {
+            flags: 0,
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 0,
+            title: [0; OVERLAY_TITLE_MAX],
+            status: [0; OVERLAY_STATUS_MAX],
+            soft: [[0; OVERLAY_SOFT_MAX]; 4],
+        }
+    }
+}
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct DemodEvent {
+    pub kind: u32,
+    pub target: u32,
+    pub item_id: u32,
+    pub value: i32,
+    pub extra: i32,
+}
+pub fn demod_state(out: &mut DemodState) -> i32 {
+    read(44, out)
+}
+pub fn demod_config(cfg: &DemodConfig) -> i32 {
+    write(45, cfg)
+}
+pub fn demod_menu_set(menu: &Menu) -> i32 {
+    if (menu.count as usize) > MENU_MAX_ITEMS {
+        return -22;
+    }
+    unsafe {
+        call(
+            46,
+            ptr::from_ref(menu).cast::<u8>().cast_mut(),
+            (8 + (menu.count as usize) * size_of::<MenuItem>()) as u32,
+        )
+    }
+}
+pub fn demod_overlay(ov: &Overlay) -> i32 {
+    write(47, ov)
+}
+pub fn demod_event(out: &mut DemodEvent) -> i32 {
+    read(48, out)
+}
+pub fn demod_overlay_text(text: &str) -> i32 {
+    if text.len() > OVERLAY_TEXT_MAX {
+        return -22;
+    }
+    unsafe { call(49, text.as_ptr().cast_mut(), text.len() as u32) }
+}
+
 pub fn exit() -> ! {
     unsafe {
         call(14, ptr::null_mut(), 0);
