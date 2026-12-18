@@ -53,7 +53,7 @@ python app_name.py my.kcapp --version "1.3.0-rc1"
 python app_name.py my.kcapp --author ""
 ```
 
-三项对应 Wasm 自定义段 `kcapp.title`、`kcapp.author`、`kcapp.version`，最多分别容纳 95、63、31 字节 UTF-8 文本。版本按原文显示。更新时省略的字段保留原值，显式传空字符串会清除字段。原有位置参数 `python app_name.py my.kcapp "频谱记录仪"` 仍可使用。默认原地写入，`-o` 可另存。更改元数据后，设备会在下次启动时检查新的内容摘要。
+三项对应 Wasm 自定义段 `kcapp.title`、`kcapp.author`、`kcapp.version`，最多分别容纳 95、63、31 字节 UTF-8 文本。另可通过 `--type demod --demod-category <analog|voice|broadcast|nav>` 写入静态类型段 `kcapp.type` 与解调器分类段 `kcapp.demod.category`（对应接收机解调菜单的 4 个分类）。版本按原文显示。更新时省略的字段保留原值，显式传空字符串会清除字段。原有位置参数 `python app_name.py my.kcapp "频谱记录仪"` 仍可使用。默认原地写入，`-o` 可另存。更改元数据后，设备会在下次启动时检查新的内容摘要。
 
 ## 接口对照
 
@@ -93,6 +93,14 @@ python app_name.py my.kcapp --author ""
 | 配置或停止硬件解调（41） | kc_modem_config | ModemConfigure | modem_config |
 | 读取硬件解调记录（42） | kc_modem_read | ModemRead | modem_read |
 | 装载 BPSK / DBPSK 循环发射数据（43） | kc_modem_load | ModemLoad | modem_load |
+| 读取接收机托管解调器状态（44） | kc_demod_state | ReadDemodState | demod_state |
+| 配置解调器带宽、信号源与状态文本（45） | kc_demod_config | DemodConfigure | demod_config |
+| 自定义接收机 MODU / AF 菜单与值列表（46） | kc_demod_menu_set | DemodMenuSet | demod_menu_set |
+| 控制悬浮窗几何、模式及 F1–F4 软键（47，F5 固定返回） | kc_demod_overlay | DemodOverlay | demod_overlay |
+| 读取菜单、F1–F4、悬浮窗、调谐与触摸事件（48） | kc_demod_event | ReadDemodEvent | demod_event |
+| 更新文本悬浮窗内容（49） | kc_demod_overlay_text | DemodOverlayText | demod_overlay_text |
+
+> 解调器类型（`kcapp.type = "demod"`）KCApp 会同时显示在应用列表（带「解调器」标识，点击跳转至接收机 `MODU -> 解调模式` 并聚焦该解调器）与接收机解调模式菜单（带 `KCApp` 特殊标识）；运行期间默认禁用全部发射能力与 TX 相关接口（返回 `-EPERM`），完整示例见 [rust/examples/demod_fm.rs](rust/examples/demod_fm.rs)。
 
 ## 传感器、墙钟与沙盒持久化存储
 

@@ -423,4 +423,101 @@ func ModemLoad(words []uint32) int32 {
 	return host(43, unsafe.Pointer(&words[0]), uint32(len(words))*4)
 }
 
+const (
+	DemodCatAnalog    = 0
+	DemodCatVoice     = 1
+	DemodCatBroadcast = 2
+	DemodCatNav       = 3
+
+	DemodFlagRunning     = 1
+	DemodFlagDemodOff    = 2
+	DemodFlagMuted       = 4
+	DemodFlagOverlayOpen = 8
+	DemodFlagSignalValid = 16
+	DemodFlagTxDisabled  = 32
+
+	DemodCfgBandwidth = 1
+	DemodCfgSource    = 2
+	DemodCfgStatus    = 4
+	DemodCfgBwDisplay = 8
+	DemodStatusMax    = 96
+
+	MenuTargetModu  = 0
+	MenuTargetAF    = 1
+	MenuMaxItems    = 8
+	MenuMaxOptions  = 12
+	MenuLabelMax    = 24
+	MenuValueMax    = 20
+	MenuItemChoice  = 0
+	MenuItemAction  = 1
+	MenuItemOverlay = 2
+	MenuFlagCycle   = 1
+
+	OverlayFlagVisible    = 1
+	OverlayFlagUpdateOnly = 2
+	OverlayFlagGraphics   = 4
+	OverlayTitleMax       = 32
+	OverlayStatusMax      = 48
+	OverlaySoftMax        = 24
+	OverlayTextMax        = 2048
+
+	DemodEvtMenu    = 1
+	DemodEvtSoftkey = 2
+	DemodEvtOverlay = 3
+	DemodEvtTune    = 4
+	DemodEvtTouch   = 5
+)
+
+type DemodState struct {
+	CenterHz, DemodHz                uint64
+	SpanHz, BandwidthHz, Port, Flags uint32
+	SignalDBmx10                     int32
+	VolumePct                        uint32
+	OverlayW, OverlayH               uint16
+	Reserved                         uint32
+}
+type DemodConfig struct {
+	Mask, BandwidthHz, SourceMode, BwDisplay uint32
+	StatusText                               [DemodStatusMax]byte
+}
+type MenuItem struct {
+	ID, Kind, Flags, OptionCount uint8
+	Selected                     uint8
+	Reserved                     [3]uint8
+	Label                        [MenuLabelMax]byte
+	Options                      [MenuMaxOptions][MenuValueMax]byte
+}
+type Menu struct {
+	Target, Count uint32
+	Items         [MenuMaxItems]MenuItem
+}
+type Overlay struct {
+	Flags      uint32
+	X, Y, W, H uint16
+	Title      [OverlayTitleMax]byte
+	Status     [OverlayStatusMax]byte
+	Soft       [4][OverlaySoftMax]byte
+}
+type DemodEvent struct {
+	Kind, Target, ItemID uint32
+	Value, Extra         int32
+}
+
+func ReadDemodState(out *DemodState) int32  { return fixed(44, out) }
+func DemodConfigure(cfg *DemodConfig) int32 { return fixed(45, cfg) }
+func DemodMenuSet(menu *Menu) int32 {
+	if menu == nil || menu.Count > MenuMaxItems {
+		return -22
+	}
+	return host(46, unsafe.Pointer(menu), 8+menu.Count*uint32(unsafe.Sizeof(MenuItem{})))
+}
+func DemodOverlay(ov *Overlay) int32       { return fixed(47, ov) }
+func ReadDemodEvent(out *DemodEvent) int32 { return fixed(48, out) }
+func DemodOverlayText(text string) int32 {
+	if len(text) > OverlayTextMax {
+		return -22
+	}
+	return host(49, unsafe.Pointer(unsafe.StringData(text)), uint32(len(text)))
+}
+
 func Exit() { host(14, nil, 0); panic("KC_EXIT returned") }

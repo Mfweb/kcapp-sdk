@@ -226,4 +226,27 @@ static inline int32_t kc_tx_iq_write(const kc_tx_iq_packet *packet) {
     return kc_call(KC_TX_IQ_WRITE, (void *)packet,
                    sizeof(packet->header) + packet->header.count * 4u);
 }
+static inline int32_t kc_demod_state(kc_app_demod_state *out) {
+    return kc_call(KC_DEMOD_STATE, out, sizeof(*out));
+}
+static inline int32_t kc_demod_config(const kc_app_demod_config *cfg) {
+    return kc_call(KC_DEMOD_CONFIG, (void *)cfg, sizeof(*cfg));
+}
+static inline int32_t kc_demod_menu_set(const kc_app_menu *menu) {
+    if (!menu || menu->count > KC_MENU_MAX_ITEMS)
+        return -22;
+    return kc_call(KC_DEMOD_MENU_SET, (void *)menu,
+                   8u + menu->count * (uint32_t)sizeof(kc_app_menu_item));
+}
+static inline int32_t kc_demod_overlay(const kc_app_overlay *ov) {
+    return kc_call(KC_DEMOD_OVERLAY, (void *)ov, sizeof(*ov));
+}
+static inline int32_t kc_demod_event(kc_app_demod_event *out) {
+    return kc_call(KC_DEMOD_EVENT, out, sizeof(*out));
+}
+static inline int32_t kc_demod_overlay_text(const char *text, uint32_t bytes) {
+    if (bytes > KC_OVERLAY_TEXT_MAX)
+        return -22;
+    return kc_call(KC_DEMOD_OVERLAY_TEXT, (void *)text, bytes);
+}
 #endif
