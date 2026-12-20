@@ -433,6 +433,8 @@ __attribute__((import_module("kc"), import_name("call"))) int32_t kc_call(int32_
 __attribute__((noreturn)) static inline void kc_exit(void) {
     kc_call(KC_EXIT, (void *)0, 0);
     __builtin_trap();
+    for (;;) {
+    }
 }
 #ifdef __cplusplus
 #define KC_MAIN extern "C" __attribute__((export_name("kc_main")))
