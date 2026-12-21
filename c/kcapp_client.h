@@ -59,6 +59,19 @@ static inline int32_t kc_millis(uint32_t *out) {
 static inline int32_t kc_key(kc_app_key *out) {
     return kc_call(KC_KEY, out, sizeof(*out));
 }
+static inline int32_t kc_key_config(uint32_t flags) {
+    return kc_call(KC_KEY_CONFIG, &flags, sizeof(flags));
+}
+static inline int32_t kc_key_state(kc_app_key_state *out) {
+    return kc_call(KC_KEY_STATE, out, sizeof(*out));
+}
+static inline int kc_key_is_held(const kc_app_key_state *st, uint32_t code) {
+    uint32_t base = code & KC_KEY_MASK_CODE;
+    if (!st || !base || base >= 128u)
+        return 0;
+    return base < 64u ? (int)((st->held_lo >> base) & 1u)
+                      : (int)((st->held_hi >> (base - 64u)) & 1u);
+}
 static inline int32_t kc_fft(kc_fft_frame *out) {
     return kc_call(KC_FFT, out, sizeof(*out));
 }

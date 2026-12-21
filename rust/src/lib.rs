@@ -10,6 +10,15 @@ pub const WIDTH: usize = 800;
 pub const HEIGHT: usize = 454;
 pub const AGAIN: i32 = -11;
 pub const PACKET_MAX: usize = 32768;
+
+pub const KEY_MASK_EVENT: u32 = 0xf000;
+pub const KEY_MASK_CODE: u32 = 0x00ff;
+pub const KEY_EV_PRESS: u32 = 0x8000;
+pub const KEY_EV_LONG: u32 = 0x4000;
+pub const KEY_EV_REPEAT: u32 = 0x2000;
+pub const KEY_EV_RELEASE: u32 = 0x1000;
+pub const KEY_CODE_PTT: u32 = 0x0044;
+pub const KEY_CFG_RELEASE: u32 = 1;
 #[link(wasm_import_module = "kc")]
 unsafe extern "C" {
     fn call(op: i32, data: *mut u8, size: u32) -> i32;
@@ -27,6 +36,27 @@ pub struct Info {
 pub struct Key {
     pub code: u32,
     pub delta: i32,
+}
+#[repr(C)]
+#[derive(Default, Copy, Clone)]
+pub struct KeyState {
+    pub held_lo: u64,
+    pub held_hi: u64,
+    pub ptt: u32,
+    pub flags: u32,
+}
+impl KeyState {
+    pub fn is_held(&self, code: u32) -> bool {
+        let base = code & KEY_MASK_CODE;
+        if base == 0 || base >= 128 {
+            return false;
+        }
+        if base < 64 {
+            ((self.held_lo >> base) & 1) != 0
+        } else {
+            ((self.held_hi >> (base - 64)) & 1) != 0
+        }
+    }
 }
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
@@ -118,6 +148,12 @@ pub fn millis(out: &mut u32) -> i32 {
 }
 pub fn key(out: &mut Key) -> i32 {
     read(3, out)
+}
+pub fn key_config(flags: u32) -> i32 {
+    write(50, &flags)
+}
+pub fn key_state(out: &mut KeyState) -> i32 {
+    read(51, out)
 }
 pub fn fft(out: &mut FFTFrame) -> i32 {
     read(9, out)

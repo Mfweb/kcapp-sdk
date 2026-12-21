@@ -15,6 +15,15 @@ const (
 	Height    = 454
 	PacketMax = 32768
 	Again     = -11
+
+	KeyMaskEvent  = 0xf000
+	KeyMaskCode   = 0x00ff
+	KeyEvPress    = 0x8000
+	KeyEvLong     = 0x4000
+	KeyEvRepeat   = 0x2000
+	KeyEvRelease  = 0x1000
+	KeyCodePTT    = 0x0044
+	KeyCfgRelease = 1
 )
 
 type Info struct{ ABI, Width, Height, Board uint32 }
@@ -22,6 +31,25 @@ type Key struct {
 	Code  uint32
 	Delta int32
 }
+type KeyState struct {
+	HeldLo, HeldHi uint64
+	PTT, Flags     uint32
+}
+
+func (s *KeyState) IsHeld(code uint32) bool {
+	if s == nil {
+		return false
+	}
+	base := code & KeyMaskCode
+	if base == 0 || base >= 128 {
+		return false
+	}
+	if base < 64 {
+		return (s.HeldLo>>base)&1 != 0
+	}
+	return (s.HeldHi>>(base-64))&1 != 0
+}
+
 type RX struct {
 	Center                                     uint64
 	Span, Port, Demod, Lowpass, RBW, Bandwidth uint32
@@ -77,6 +105,8 @@ func bytesCall(op int32, b []byte) int32 {
 func ReadInfo(out *Info) int32          { return fixed(1, out) }
 func ReadMillis(out *uint32) int32      { return fixed(2, out) }
 func ReadKey(out *Key) int32            { return fixed(3, out) }
+func KeyConfig(flags uint32) int32      { return fixed(50, &flags) }
+func ReadKeyState(out *KeyState) int32  { return fixed(51, out) }
 func ReadFFT(out *FFTFrame) int32       { return fixed(9, out) }
 func ReadIQ(out *IQFrame) int32         { return fixed(10, out) }
 func WaitIQ(out *IQFrame) int32         { return fixed(27, out) }

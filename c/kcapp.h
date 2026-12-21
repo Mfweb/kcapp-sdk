@@ -58,7 +58,9 @@ enum kc_app_op {
     KC_DEMOD_MENU_SET,
     KC_DEMOD_OVERLAY,
     KC_DEMOD_EVENT,
-    KC_DEMOD_OVERLAY_TEXT
+    KC_DEMOD_OVERLAY_TEXT,
+    KC_KEY_CONFIG,
+    KC_KEY_STATE
 };
 enum { KC_WIDTH = 800, KC_HEIGHT = 454, KC_PACKET_MAX = 32768 };
 enum { KC_PORT_P1 = 1, KC_PORT_P2 = 2, KC_PORT_BOTH = 3 };
@@ -142,10 +144,27 @@ typedef struct {
     uint16_t pdop_centi;
     uint8_t used, flags;
 } kc_app_fix;
+enum {
+    KC_KEY_MASK_EVENT = 0xf000u,
+    KC_KEY_MASK_CODE = 0x00ffu,
+    KC_KEY_EV_PRESS = 0x8000u,
+    KC_KEY_EV_LONG = 0x4000u,
+    KC_KEY_EV_REPEAT = 0x2000u,
+    KC_KEY_EV_RELEASE = 0x1000u,
+    KC_KEY_CODE_PTT = 0x0044u,
+    KC_KEY_CFG_RELEASE = 1u
+};
 typedef struct {
     uint32_t code;
     int32_t delta;
 } kc_app_key;
+/* Live held-key snapshot returned by KC_KEY_STATE (opcode 51). */
+typedef struct {
+    uint64_t held_lo; /* Held key bitmask for codes 0..63 (bit k = key code k) */
+    uint64_t held_hi; /* Held key bitmask for codes 64..127 (PTTx = 68 -> bit 4) */
+    uint32_t ptt;     /* Authoritative physical/virtual PTTx state: 1 = held, 0 = released */
+    uint32_t flags;   /* Active KC_KEY_CONFIG flags */
+} kc_app_key_state;
 typedef struct {
     uint64_t hz;
     int32_t dbm;
@@ -418,9 +437,10 @@ static inline int kc_app_writes(unsigned op) {
            op == KC_STORE_READ || op == KC_STORE_WRITE || op == KC_STORE_DELETE ||
            op == KC_DRM_CONFIG || op == KC_TX_IQ_WRITE || op == KC_MODEM_RX_CONFIG ||
            op == KC_MODEM_TX_LOAD || op == KC_DEMOD_CONFIG || op == KC_DEMOD_MENU_SET ||
-           op == KC_DEMOD_OVERLAY || op == KC_DEMOD_OVERLAY_TEXT;
+           op == KC_DEMOD_OVERLAY || op == KC_DEMOD_OVERLAY_TEXT || op == KC_KEY_CONFIG;
 }
-/* KC_SCREEN payload is uint32_t: 0 text, 1 RGB565. KC_KEY knob code = 0x10000 + index. */
+/* KC_SCREEN payload is uint32_t: 0 text, 1 RGB565. KC_KEY knob code = 0x10000 + index.
+ * KC_KEY_CONFIG payload is uint32_t bitmask (KC_KEY_CFG_RELEASE enables 0x10xx key-up events). */
 #ifdef __wasm__
 #ifdef __cplusplus
 extern "C" {

@@ -100,5 +100,10 @@ func main() {
 		batch.Words[1] != 0x80000001 || k.ModemLoad([]uint32{0, 0xffffffff}) != 0 || k.ModemLoad(nil) != -22 {
 		panic("modem ABI")
 	}
+	var ks k.KeyState
+	if k.KeyConfig(k.KeyCfgRelease) != 0 || k.ReadKeyState(&ks) != 24 ||
+		!ks.IsHeld(0x8004) || !ks.IsHeld(k.KeyCodePTT) || ks.PTT != 1 || ks.Flags != k.KeyCfgRelease {
+		panic("key config/state ABI")
+	}
 	k.Exit()
 }
