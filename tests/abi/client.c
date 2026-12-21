@@ -90,5 +90,10 @@ KC_MAIN void kc_main(void) {
         kc_modem_read(&batch) != 36 || batch.header.count != 2 || batch.words[0] ||
         batch.words[1] != 0x80000001u || kc_modem_load(words, 2) || kc_modem_load(words, 0) != -22)
         __builtin_trap();
+    kc_app_key_state ks = {0};
+    if (kc_key_config(KC_KEY_CFG_RELEASE) != 0 || kc_key_state(&ks) != 24 ||
+        !kc_key_is_held(&ks, 0x8004u) || !kc_key_is_held(&ks, KC_KEY_CODE_PTT) || ks.ptt != 1u ||
+        ks.flags != KC_KEY_CFG_RELEASE)
+        __builtin_trap();
     kc_exit();
 }

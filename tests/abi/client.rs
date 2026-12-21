@@ -223,6 +223,15 @@ pub extern "C" fn kc_main() {
             && k::modem_load(&[0, u32::MAX]) == 0
             && k::modem_load(&[]) == -22
     );
+    let mut ks = k::KeyState::default();
+    assert!(
+        k::key_config(k::KEY_CFG_RELEASE) == 0
+            && k::key_state(&mut ks) == 24
+            && ks.is_held(0x8004)
+            && ks.is_held(k::KEY_CODE_PTT)
+            && ks.ptt == 1
+            && ks.flags == k::KEY_CFG_RELEASE
+    );
     k::exit()
 }
 #[panic_handler]

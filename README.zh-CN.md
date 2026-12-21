@@ -99,6 +99,8 @@ python app_name.py my.kcapp --author ""
 | 控制悬浮窗几何、模式及 F1–F4 软键（47，F5 固定返回） | kc_demod_overlay | DemodOverlay | demod_overlay |
 | 读取菜单、F1–F4、悬浮窗、调谐与触摸事件（48） | kc_demod_event | ReadDemodEvent | demod_event |
 | 更新文本悬浮窗内容（49） | kc_demod_overlay_text | DemodOverlayText | demod_overlay_text |
+| 配置按键事件模式（50，如 `KC_KEY_CFG_RELEASE` 启用 `0x10xx` 抬起事件） | kc_key_config | KeyConfig | key_config |
+| 读取实时按住键位图与实体/虚拟 PTTx 状态（51） | kc_key_state | ReadKeyState | key_state |
 
 > 解调器类型（`kcapp.type = "demod"`）KCApp 会同时显示在应用列表（带「解调器」标识，点击跳转至接收机 `MODU -> 解调模式` 并聚焦该解调器）与接收机解调模式菜单（带 `KCApp` 特殊标识）；运行期间默认禁用全部发射能力与 TX 相关接口（返回 `-EPERM`），完整示例见 [rust/examples/demod_fm.rs](rust/examples/demod_fm.rs)。
 
