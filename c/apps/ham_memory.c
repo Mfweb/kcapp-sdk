@@ -17,11 +17,12 @@
  */
 #include "nfm_dsp.h"
 
-/* Firmware 1.5.0 (KC908V): with the mic open the live TX IQ source stays busy (-16) and with the
- * TX IQ source configured the mic is busy, so voice goes through the firmware's own FM modulator
- * (no CTCSS). Build with -DTX_IQ_VOICE=1 to try software FM with CTCSS on newer firmware. */
+/* Voice TX prefers software FM (CTCSS, 1750 Hz) streamed through live TX IQ with the mic open.
+ * Firmware 1.5.0 (KC908V) keeps the TX IQ source busy (-16) while the mic is open, so the first
+ * failure switches to the firmware's own FM modulator with the mic as its data source (no CTCSS)
+ * for the rest of the session. Build with -DTX_IQ_VOICE=0 to always use the firmware FM path. */
 #ifndef TX_IQ_VOICE
-#define TX_IQ_VOICE 0
+#define TX_IQ_VOICE 1
 #endif
 
 #define CFG_MAGIC 0x484d4532u /* bumped when defaults change meaning */
@@ -450,61 +451,55 @@ static KC_NOINLINE int tx_write(unsigned count) {
     return 0;
 }
 
-/* Configure the live TX IQ source, logging the outcome to KC_CONSOLE. -16 (busy) is retried for
- * up to 3 s while the front end is released; if the sample rate in mod_value is rejected, 0 is
- * tried (the ABI does not define mod_value for KC_MOD_TX_IQ). */
+/* Configure the TX source, logging the outcome to KC_CONSOLE. -16 (busy) is retried for up to
+ * 1 s (100 ms back-off) while the front end is released. */
 static KC_NOINLINE int32_t tx_iq_source_config(kc_app_source *src, const char *tag) {
-    for (unsigned attempt = 0; attempt < 2; attempt++) {
-        uint32_t t0 = kc_now_ms();
-        unsigned tries = 0;
-        int32_t e;
-        do {
-            if (tries)
-                wait_ms(100);
-            e = kc_source_config(src);
-            tries++;
-        } while (e == -16 && tries < 10);
-        char line[192];
-        kc_strbuf s;
-        sb_init(&s, line, sizeof(line));
-        sb_str(&s, tag);
-        sb_str(&s, " source_config hz=");
-        sb_u64(&s, src->hz, 1, '0');
-        sb_str(&s, " dbm=");
-        sb_i64(&s, src->dbm);
-        sb_str(&s, " port=");
-        sb_u64(&s, src->port, 1, '0');
+    uint32_t t0 = kc_now_ms();
+    unsigned tries = 0;
+    int32_t e;
+    do {
+        if (tries)
+            wait_ms(100);
+        e = kc_source_config(src);
+        tries++;
+    } while (e == -16 && tries < 10);
+    char line[192];
+    kc_strbuf s;
+    sb_init(&s, line, sizeof(line));
+    sb_str(&s, tag);
+    sb_str(&s, " source_config hz=");
+    sb_u64(&s, src->hz, 1, '0');
+    sb_str(&s, " dbm=");
+    sb_i64(&s, src->dbm);
+    sb_str(&s, " port=");
+    sb_u64(&s, src->port, 1, '0');
+    sb_str(&s, " mod=");
+    sb_u64(&s, src->modulation, 1, '0');
+    sb_str(&s, " val=");
+    sb_u64(&s, src->mod_value, 1, '0');
+    sb_str(&s, " -> ");
+    sb_i64(&s, e);
+    sb_str(&s, " after ");
+    sb_u64(&s, tries, 1, '0');
+    sb_str(&s, " tries/");
+    sb_u64(&s, kc_now_ms() - t0, 1, '0');
+    sb_str(&s, "ms");
+    kc_app_source_status st;
+    int32_t sr = kc_source_status(&st);
+    if (sr == (int32_t)sizeof(st)) {
+        sb_str(&s, " status flags=0x");
+        sb_hex(&s, st.flags, 2);
+        sb_str(&s, " max=");
+        sb_i64(&s, st.max_dbm);
         sb_str(&s, " mod=");
-        sb_u64(&s, src->modulation, 1, '0');
-        sb_str(&s, " val=");
-        sb_u64(&s, src->mod_value, 1, '0');
-        sb_str(&s, " -> ");
-        sb_i64(&s, e);
-        sb_str(&s, " after ");
-        sb_u64(&s, tries, 1, '0');
-        sb_str(&s, " tries/");
-        sb_u64(&s, kc_now_ms() - t0, 1, '0');
-        sb_str(&s, "ms");
-        kc_app_source_status st;
-        int32_t sr = kc_source_status(&st);
-        if (sr == (int32_t)sizeof(st)) {
-            sb_str(&s, " status flags=0x");
-            sb_hex(&s, st.flags, 2);
-            sb_str(&s, " max=");
-            sb_i64(&s, st.max_dbm);
-            sb_str(&s, " mod=");
-            sb_u64(&s, st.modulation, 1, '0');
-        } else {
-            sb_str(&s, " status -> ");
-            sb_i64(&s, sr);
-        }
-        sb_ch(&s, '\n');
-        kc_log(line);
-        if (e == 0 || e == -16 || !src->mod_value)
-            return e;
-        src->mod_value = 0;
+        sb_u64(&s, st.modulation, 1, '0');
+    } else {
+        sb_str(&s, " status -> ");
+        sb_i64(&s, sr);
     }
-    return -22;
+    sb_ch(&s, '\n');
+    kc_log(line);
+    return e;
 }
 
 static KC_NOINLINE void tx_stop(const char *why, uint16_t col) {
@@ -550,7 +545,7 @@ static KC_NOINLINE int32_t mic_open(void) {
 
 /* Firmware FM modulator fed by the mic: used when the mic and the live TX IQ source cannot be
  * held together. No CTCSS here (the firmware does the modulation); 1750 Hz uses the tone source. */
-static int native_fm;
+static int native_fm, tx_iq_voice = TX_IQ_VOICE;
 static uint32_t burst_end_ms;
 
 static KC_NOINLINE int32_t native_fm_data(uint32_t data_source, uint32_t dev) {
@@ -665,22 +660,25 @@ static KC_NOINLINE void tx_start(void) {
     }
     speaker_close();
     wait_ms(100);
-    if (TX_IQ_VOICE && mic_open() != 0) {
-        set_status("MIC OPEN FAILED (SEE CONSOLE)", COL_RED);
-        rx_tune();
-        return;
-    }
+    if (have_caps && !(caps.flags & KC_CAP_TX_IQ))
+        tx_iq_voice = 0;
+    int mic = tx_iq_voice && mic_open() == 0;
     transmitting = 1;
     native_fm = 0;
-    kc_app_source src = {.hz = hz, .dbm = cfg.dbm, .port = tx_port(), .modulation = KC_MOD_TX_IQ};
-    int32_t e = -95;
-    if (TX_IQ_VOICE && (!have_caps || (caps.flags & KC_CAP_TX_IQ))) {
-        e = tx_iq_source_config(&src, "[hm]");
-    }
+    /* KC_MOD_TX_IQ: tone_hz = default IQ sample rate, mod_value = loop flag (0 = streaming). */
+    kc_app_source src = {.hz = hz, .dbm = cfg.dbm, .port = tx_port(), .modulation = KC_MOD_TX_IQ,
+                         .tone_hz = NFM_AUDIO_RATE};
+    int32_t e = mic ? tx_iq_source_config(&src, "[hm]") : -95;
     if (e != 0) {
         /* The firmware's FM modulator with the mic as its audio source. */
-        if (TX_IQ_VOICE)
+        if (tx_iq_voice) {
+            kc_log("[hm] mic + live TX IQ unavailable: using firmware FM (no CTCSS) from now on\n");
+            tx_iq_voice = 0;
+        }
+        if (mic) {
+            kc_source_stop();
             kc_sound_close();
+        }
         native_fm = 1;
         src.modulation = KC_MOD_FM;
         src.mod_value = dev;
