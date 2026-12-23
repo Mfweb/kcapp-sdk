@@ -90,7 +90,7 @@ static int scan_mode, scan_hit, ptt_hold;
 static uint32_t ptt_last_ms;
 static uint32_t scan_ms, scan_quiet_ms, scan_mark;
 static int32_t rx_if = RX_IF_HZ;
-static uint32_t rx_rate, tx_start_ms, tx_written, tx_base_ms;
+static uint32_t rx_rate, tx_start_ms, tx_written, tx_base_ms, tx_status_ms;
 static float smeter_dbm = -140.0f;
 static char status[96] = "";
 /* Debug counters, reported on KC_CONSOLE every 2 s (read over USB with app_console). */
@@ -347,6 +347,8 @@ static KC_NOINLINE void rx_tune(void) {
     apply_audio_cfg();
     /* Reconfiguring the receiver tears down the host audio path; reopen after new IQ arrives. */
     speaker_close();
+    has_fft = 0;
+    smeter_dbm = -140.0f;
     kc_app_rx r = {.center = listen_hz() + (uint64_t)(int64_t)rx_if, .span = RX_SPAN,
                    .port = rx_port(), .demod = 0, .bandwidth = RX_SPAN / 2};
     int e = kc_rx_config(&r);
@@ -382,6 +384,8 @@ static KC_NOINLINE int rx_pump(void) {
         return 0;
     }
     int64_t off = (int64_t)listen_hz() - (int64_t)iq_frame.header.center;
+    if (rx_rate && (off > (int64_t)(rx_rate / 2u) || off < -(int64_t)(rx_rate / 2u)))
+        return 1; /* stale block from before a channel retune */
     unsigned count = iq_frame.header.count > 2000u ? 2000u : iq_frame.header.count;
     uint32_t t0 = kc_now_ms();
     unsigned got = nfm_rx_feed(&demod, (const int32_t (*)[2])iq_frame.samples, count, rx_rate,
@@ -662,22 +666,42 @@ static KC_NOINLINE void tx_start(void) {
     wait_ms(100);
     if (have_caps && !(caps.flags & KC_CAP_TX_IQ))
         tx_iq_voice = 0;
-    int mic = tx_iq_voice && mic_open() == 0;
     transmitting = 1;
     native_fm = 0;
+    int mic = 0;
     /* KC_MOD_TX_IQ: tone_hz = default IQ sample rate, mod_value = loop flag (0 = streaming). */
     kc_app_source src = {.hz = hz, .dbm = cfg.dbm, .port = tx_port(), .modulation = KC_MOD_TX_IQ,
                          .tone_hz = NFM_AUDIO_RATE};
-    int32_t e = mic ? tx_iq_source_config(&src, "[hm]") : -95;
-    if (e != 0) {
-        /* The firmware's FM modulator with the mic as its audio source. */
-        if (tx_iq_voice) {
-            kc_log("[hm] mic + live TX IQ unavailable: using firmware FM (no CTCSS) from now on\n");
-            tx_iq_voice = 0;
+    int32_t e = 0;
+    int use_native = !tx_iq_voice;
+    if (!use_native) {
+        int32_t me = mic_open();
+        if (me == 0) {
+            mic = 1;
+            e = tx_iq_source_config(&src, "[hm]");
+            if (e == -16) {
+                /* Firmware 1.5.0: mic and live TX IQ exclude each other (-EBUSY). */
+                kc_log("[hm] mic + live TX IQ busy (-16): using firmware FM (no CTCSS) from now on\n");
+                tx_iq_voice = 0;
+                use_native = 1;
+            } else if (e == -95 && !have_caps) {
+                /* Older firmware without KC_CAPS / live TX IQ support. */
+                kc_log("[hm] live TX IQ unsupported: using firmware FM (no CTCSS) from now on\n");
+                tx_iq_voice = 0;
+                use_native = 1;
+            }
+        } else {
+            if (me == -95)
+                tx_iq_voice = 0;
+            use_native = 1;
         }
+    }
+    if (use_native) {
+        /* The firmware's FM modulator with the mic as its audio source. */
         if (mic) {
             kc_source_stop();
             kc_sound_close();
+            mic = 0;
         }
         native_fm = 1;
         src.modulation = KC_MOD_FM;
@@ -695,24 +719,25 @@ static KC_NOINLINE void tx_start(void) {
         fail = "TX SOURCE NOT READY";
     else if (!fit_tx_power(&src, dev))
         fail = "TX POWER LIMIT RECONFIGURE FAILED";
-    else if (kc_source_output(1) != 0)
+    if (!fail && !native_fm) {
+        nfm_tx_init(&mod, dev, m->ctcss_tx, (float)cfg.mic_gain / 10.0f);
+        tx_written = 0;
+        /* Preload 125 ms (4000 samples @ 32 kHz) of carrier + CTCSS before enabling output so the
+         * first DMA lap starts with valid IQ instead of zeros. */
+        nfm_tx_mod(&mod, 0, 4000, tx_pkt.samples, TX_AMPLITUDE);
+        if (tx_write(4000) != 0)
+            fail = "TX IQ WRITE FAILED";
+    }
+    if (!fail && kc_source_output(1) != 0)
         fail = "TX OUTPUT ENABLE FAILED";
     if (fail) {
         tx_stop(fail, COL_RED);
         return;
     }
     tx_start_ms = kc_now_ms();
+    tx_base_ms = tx_start_ms;
+    tx_status_ms = tx_start_ms;
     burst_end_ms = 0;
-    if (!native_fm) {
-        nfm_tx_init(&mod, dev, m->ctcss_tx, (float)cfg.mic_gain / 10.0f);
-        tx_written = 0;
-        /* 250 ms of carrier + CTCSS gives the FIFO headroom for screen updates. */
-        nfm_tx_mod(&mod, 0, 4000, tx_pkt.samples, TX_AMPLITUDE);
-        if (tx_write(4000) != 0) {
-            tx_stop("TX IQ WRITE FAILED", COL_RED);
-            return;
-        }
-    }
     kc_log(native_fm ? "[hm] TX via firmware FM + mic\n" : "[hm] TX via live TX IQ + software FM\n");
     if (src.dbm < cfg.dbm) {
         char t[64];
@@ -758,6 +783,14 @@ static KC_NOINLINE void tx_pump(void) {
         burst_end_ms = 0;
         ptt_last_ms = now;
     }
+    if (now - tx_status_ms >= 200u) {
+        tx_status_ms = now;
+        kc_app_source_status st;
+        if (kc_source_status(&st) == (int32_t)sizeof(st) && (st.flags & KC_SRC_ERROR)) {
+            tx_stop("TX SOURCE ERROR", COL_RED);
+            return;
+        }
+    }
     int32_t lead = (int32_t)tx_written - (int32_t)((now - tx_base_ms) * (NFM_AUDIO_RATE / 1000u));
     int32_t n = kc_mic_read(mic_buf, 1000);
     if (n > 0) {
@@ -767,23 +800,27 @@ static KC_NOINLINE void tx_pump(void) {
             if (tx_write(frames) != 0)
                 tx_stop("TX IQ WRITE FAILED", COL_RED);
         }
-    } else if (lead < NFM_AUDIO_RATE / 20) { /* mic late: pad with carrier to avoid underrun */
-        nfm_tx_mod(&mod, 0, 1600, tx_pkt.samples, TX_AMPLITUDE);
-        if (tx_write(1600) != 0)
+    } else if (n < 0 && n != -11) {
+        tx_stop("MIC READ FAILED", COL_RED);
+    } else if (lead < NFM_AUDIO_RATE / 25) { /* mic late: pad 10 ms of carrier to avoid underrun */
+        nfm_tx_mod(&mod, 0, 320, tx_pkt.samples, TX_AMPLITUDE);
+        if (tx_write(320) != 0)
             tx_stop("TX IQ WRITE FAILED", COL_RED);
     }
 }
 
 /* ---- Drawing -------------------------------------------------------------------------- */
 
-static KC_NOINLINE void service(void) {
-    if (transmitting)
+static KC_NOINLINE int service(void) {
+    if (transmitting) {
         tx_pump();
-    else
-        rx_pump();
+        return 1;
+    }
+    return rx_pump();
 }
 
 static KC_NOINLINE void flush_rows(int y0, int h) {
+    int rx_ok = 1;
     for (int y = y0; y < y0 + h; y += 20) {
         uint16_t bh = (uint16_t)(y + 20 <= y0 + h ? 20 : y0 + h - y);
         kc_pkt.rect = (kc_app_rect){0, (uint16_t)y, KC_WIDTH, bh};
@@ -791,7 +828,10 @@ static KC_NOINLINE void flush_rows(int y0, int h) {
         for (uint32_t i = 0; i < (uint32_t)KC_WIDTH * bh; i++)
             kc_pkt.data[i] = src[i];
         kc_pixels(&kc_pkt);
-        service(); /* keep audio and the TX FIFO fed between bands */
+        if (transmitting)
+            tx_pump();
+        else if (rx_ok)
+            rx_ok = rx_pump(); /* keep audio fed without stalling 250 ms per band if IQ stops */
     }
 }
 
@@ -832,10 +872,10 @@ static KC_NOINLINE void draw_lists(void) {
     gfx_fill(12, 36, 120, 250, COL_PANEL);
     gfx_rect(12, 36, 120, 250, knob == K_ZONE ? COL_ACCENT : COL_EDGE);
     gfx_text(20, 42, "ZONES", COL_DIM, 1);
-    for (unsigned z = 0; z < zone_count && z < 15; z++) {
-        int y = 58 + (int)z * 15;
+    for (unsigned z = 0; z < zone_count && z < MAX_ZONES; z++) {
+        int y = 58 + (int)z * 14;
         if (z == cfg.zone)
-            gfx_fill(14, y - 3, 116, 14, COL_GRID);
+            gfx_fill(14, y - 3, 116, 13, COL_GRID);
         char row[24];
         kc_strbuf s;
         sb_init(&s, row, sizeof(row));
@@ -849,9 +889,12 @@ static KC_NOINLINE void draw_lists(void) {
     gfx_rect(140, 36, 300, 250, knob == K_CHANNEL ? COL_ACCENT : COL_EDGE);
     gfx_text(148, 42, "MEMORIES", COL_DIM, 1);
     const zone *zn = &zones[cfg.zone];
-    unsigned top = cfg.chan >= LIST_ROWS / 2 ? cfg.chan - LIST_ROWS / 2 : 0;
-    if (zn->count > LIST_ROWS && top > zn->count - LIST_ROWS)
-        top = zn->count - LIST_ROWS;
+    unsigned top = 0;
+    if (zn->count > LIST_ROWS && cfg.chan >= LIST_ROWS / 2u) {
+        top = cfg.chan - LIST_ROWS / 2u;
+        if (top > (unsigned)zn->count - LIST_ROWS)
+            top = (unsigned)zn->count - LIST_ROWS;
+    }
     for (unsigned r = 0; r < LIST_ROWS && top + r < zn->count; r++) {
         unsigned i = top + r;
         const memory *m = &mems[zn->first + i];
@@ -864,8 +907,9 @@ static KC_NOINLINE void draw_lists(void) {
         sb_u64(&s, i + 1u, 3, ' ');
         sb_ch(&s, ' ');
         sb_str(&s, m->name);
-        while (s.len < 16)
+        do
             sb_ch(&s, ' ');
+        while (s.len < 17);
         sb_mhz(&s, mem_rx(m));
         int64_t off = (int64_t)mem_tx(m) - (int64_t)mem_rx(m);
         sb_str(&s, off > 0 ? " +" : off < 0 ? " -" : "  ");
@@ -891,14 +935,18 @@ static KC_NOINLINE void draw_detail(void) {
     sb_mhz(&s, listen_hz());
     gfx_text(460, 72, t, transmitting ? COL_DIM : COL_GREEN, 2);
     sb_init(&s, t, sizeof(t));
-    sb_str(&s, "TX ");
-    sb_mhz(&s, talk_hz());
-    int64_t off = (int64_t)talk_hz() - (int64_t)listen_hz();
-    if (off) {
-        sb_str(&s, off > 0 ? "  +" : "  -");
-        sb_fixed(&s, (double)(off > 0 ? off : -off) / 1e6, 3);
+    if (m->rx_only) {
+        sb_str(&s, "TX RX ONLY");
+    } else {
+        sb_str(&s, "TX ");
+        sb_mhz(&s, talk_hz());
+        int64_t off = (int64_t)talk_hz() - (int64_t)listen_hz();
+        if (off) {
+            sb_str(&s, off > 0 ? "  +" : "  -");
+            sb_fixed(&s, (double)(off > 0 ? off : -off) / 1e6, 3);
+        }
     }
-    gfx_text(460, 92, t, transmitting ? COL_RED : COL_TEXT, 2);
+    gfx_text(460, 92, t, transmitting ? COL_RED : m->rx_only ? COL_DIM : COL_TEXT, 2);
     sb_init(&s, t, sizeof(t));
     sb_str(&s, m->nfm ? "NFM 12.5k" : "FM 25k");
     sb_str(&s, "   CTCSS TX ");
@@ -990,7 +1038,8 @@ static KC_NOINLINE void draw_spectrum(void) {
     if (f1 <= f0)
         return;
     int64_t marks[2] = {(int64_t)listen_hz(), (int64_t)talk_hz()};
-    for (int k = 0; k < 2; k++) {
+    int mark_count = cur()->rx_only ? 1 : 2;
+    for (int k = 0; k < mark_count; k++) {
         int64_t mx = (marks[k] - f0) * (w - 12) / (f1 - f0);
         if (mx >= 0 && mx < w - 12)
             gfx_fill(x + 6 + (int)mx, y + 16, 1, h - 20, k ? COL_RED : COL_YELLOW);
@@ -1036,7 +1085,8 @@ static KC_NOINLINE void draw_status(void) {
 static KC_NOINLINE void draw_softkeys(void) {
     gfx_softkeys("F1 ZONE >", monitor ? "F2 SQUELCH" : "F2 MONITOR",
                  transmitting ? "F3 1750 Hz" : reverse ? "F3 NORMAL" : "F3 REVERSE",
-                 transmitting ? "F4 HELD" : "F4 HOLD PTT", "F5 EXIT");
+                 transmitting ? "F4 HELD" : cur()->rx_only ? "F4 RX ONLY" : "F4 HOLD PTT",
+                 "F5 EXIT");
 }
 
 static KC_NOINLINE void render_all(void) {
@@ -1255,9 +1305,7 @@ static KC_NOINLINE void dbg_report(void) {
     sb_str(&s, " S=");
     sb_i64(&s, (int64_t)smeter_dbm);
     sb_str(&s, " pw=");
-    sb_i64(&s, (int64_t)nfm_db(demod.pw_norm));
-    sb_ch(&s, '/');
-    sb_i64(&s, (int64_t)nfm_db(demod.pw_mirror));
+    sb_i64(&s, (int64_t)nfm_db(demod.power));
     sb_str(&s, " foff=");
     sb_i64(&s, (int64_t)demod.foff_hz);
     sb_str(&s, " ctr=");

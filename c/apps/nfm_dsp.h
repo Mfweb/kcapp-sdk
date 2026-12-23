@@ -29,6 +29,7 @@ static const uint16_t NFM_CTCSS[NFM_CTCSS_COUNT] = {
     2418, 2503, 2541};
 
 static int16_t nfm_sin_tab[1u << NFM_SIN_BITS];
+static float nfm_ctcss_coef[NFM_CTCSS_COUNT];
 static int nfm_tables_ready;
 
 static KC_NOINLINE void nfm_tables_init(void) {
@@ -36,7 +37,21 @@ static KC_NOINLINE void nfm_tables_init(void) {
         return;
     for (unsigned i = 0; i < (1u << NFM_SIN_BITS); i++)
         nfm_sin_tab[i] = (int16_t)(32767.0 * kc_sin(KC_TWO_PI * (double)i / (double)(1u << NFM_SIN_BITS)));
+    for (unsigned t = 0; t < NFM_CTCSS_COUNT; t++)
+        nfm_ctcss_coef[t] = (float)(2.0 * kc_cos(KC_TWO_PI * NFM_CTCSS[t] / 10.0 / NFM_CTCSS_RATE));
     nfm_tables_ready = 1;
+}
+static inline uint32_t nfm_phase_inc(double hz, double rate) {
+    if (!(rate > 0.0) || !(hz == hz))
+        return 0u;
+    double turns = hz / rate;
+    turns -= kc_floor(turns);
+    if (!(turns >= 0.0) || turns >= 1.0)
+        turns = 0.0;
+    double scaled = turns * 4294967296.0;
+    if (scaled >= 4294967296.0)
+        return 0u;
+    return (uint32_t)scaled;
 }
 static inline float nfm_sin(uint32_t phase) {
     return (float)nfm_sin_tab[phase >> (32 - NFM_SIN_BITS)] * (1.0f / 32767.0f);
@@ -68,9 +83,8 @@ typedef struct {
     float volume, squelch_db; /* squelch opens when noise_db < squelch_db; > 0 = always open */
     /* front end: mix to DC, integrate-and-dump by dec, then a box filter at if_rate */
     uint32_t nco, nco_inc, dec, dec_n, if_rate;
-    float dc_i, dc_q, acc_i, acc_q, acc_mi, acc_mq;
+    float dc_i, dc_q, acc_i, acc_q;
     int invert;               /* conjugate input IQ (receiver with inverted spectrum) */
-    float pw_norm, pw_mirror; /* channel power at the wanted offset and at its mirror */
     float foff_hz;            /* mean discriminator frequency (carrier offset from channel) */
     float box_i[NFM_BOX_MAX], box_q[NFM_BOX_MAX], sum_i, sum_q;
     unsigned box_len, box_pos;
@@ -86,7 +100,7 @@ typedef struct {
     /* CTCSS detector */
     float ct_acc;
     unsigned ct_n, ct_count;
-    float ct_q1[NFM_CTCSS_COUNT], ct_q2[NFM_CTCSS_COUNT], ct_coef[NFM_CTCSS_COUNT];
+    float ct_q1[NFM_CTCSS_COUNT], ct_q2[NFM_CTCSS_COUNT];
     int ctcss_ix; /* detected tone index or -1 */
     int open;
 } nfm_rx;
@@ -96,14 +110,12 @@ static KC_NOINLINE void nfm_rx_init(nfm_rx *d, uint32_t deviation_hz, uint32_t b
     uint8_t *z = (uint8_t *)d;
     for (size_t i = 0; i < sizeof(*d); i++)
         z[i] = 0;
-    d->deviation_hz = deviation_hz;
-    d->bandwidth_hz = bandwidth_hz;
+    d->deviation_hz = deviation_hz ? deviation_hz : 2500u;
+    d->bandwidth_hz = bandwidth_hz ? bandwidth_hz : 12000u;
     d->volume = 1.0f;
     d->squelch_db = -4.0f;
     d->noise = 1.0f;
     d->ctcss_ix = -1;
-    for (unsigned t = 0; t < NFM_CTCSS_COUNT; t++)
-        d->ct_coef[t] = (float)(2.0 * kc_cos(KC_TWO_PI * NFM_CTCSS[t] / 10.0 / NFM_CTCSS_RATE));
 }
 
 static KC_NOINLINE void nfm_rx_set_rate(nfm_rx *d, uint32_t rate) {
@@ -143,7 +155,7 @@ static KC_NOINLINE void nfm_ctcss_step(nfm_rx *d, float x) {
     d->ct_acc = 0.0f;
     d->ct_n = 0;
     for (unsigned t = 0; t < NFM_CTCSS_COUNT; t++) {
-        float q0 = d->ct_coef[t] * d->ct_q1[t] - d->ct_q2[t] + v;
+        float q0 = nfm_ctcss_coef[t] * d->ct_q1[t] - d->ct_q2[t] + v;
         d->ct_q2[t] = d->ct_q1[t];
         d->ct_q1[t] = q0;
     }
@@ -154,7 +166,7 @@ static KC_NOINLINE void nfm_ctcss_step(nfm_rx *d, float x) {
     int best_ix = -1;
     for (unsigned t = 0; t < NFM_CTCSS_COUNT; t++) {
         float q1 = d->ct_q1[t], q2 = d->ct_q2[t];
-        float p = q1 * q1 + q2 * q2 - d->ct_coef[t] * q1 * q2;
+        float p = q1 * q1 + q2 * q2 - nfm_ctcss_coef[t] * q1 * q2;
         total += p;
         if (p > best) {
             best = p;
@@ -195,7 +207,7 @@ static KC_NOINLINE unsigned nfm_rx_feed(nfm_rx *d, const int32_t (*iq)[2], unsig
         return 0;
     if (rate != d->rate)
         nfm_rx_set_rate(d, rate);
-    d->nco_inc = (uint32_t)(int32_t)(-(double)offset_hz * 4294967296.0 / (double)rate);
+    d->nco_inc = nfm_phase_inc(-(double)offset_hz, (double)rate);
     unsigned out = 0;
     float pw = 0.0f;
     unsigned npw = 0;
@@ -209,26 +221,18 @@ static KC_NOINLINE unsigned nfm_rx_feed(nfm_rx *d, const int32_t (*iq)[2], unsig
         d->dc_i += (mi / (float)n - d->dc_i) * 0.25f;
         d->dc_q += (mq / (float)n - d->dc_q) * 0.25f;
     }
-    float pn = 0.0f, pm = 0.0f;
-    unsigned np = 0;
     const float qs = d->invert ? -1.0f : 1.0f;
     for (unsigned i = 0; i < n; i++) {
         float xi = (float)iq[i][0] - d->dc_i, xq = ((float)iq[i][1] - d->dc_q) * qs;
         float co = nfm_cos(d->nco), si = nfm_sin(d->nco);
         d->nco += d->nco_inc;
-        float a = xi * co, b = xq * si, c = xi * si, e = xq * co;
-        d->acc_i += a - b;
-        d->acc_q += c + e;
-        d->acc_mi += a + b; /* the same mix with the spectrum flipped */
-        d->acc_mq += c - e;
+        d->acc_i += xi * co - xq * si;
+        d->acc_q += xi * si + xq * co;
         if (++d->dec_n < d->dec)
             continue;
         d->dec_n = 0;
         float yi = d->acc_i, yq = d->acc_q;
-        pn += yi * yi + yq * yq;
-        pm += d->acc_mi * d->acc_mi + d->acc_mq * d->acc_mq;
-        np++;
-        d->acc_i = d->acc_q = d->acc_mi = d->acc_mq = 0.0f;
+        d->acc_i = d->acc_q = 0.0f;
 
         unsigned p = d->box_pos;
         d->sum_i += yi - d->box_i[p];
@@ -237,13 +241,13 @@ static KC_NOINLINE unsigned nfm_rx_feed(nfm_rx *d, const int32_t (*iq)[2], unsig
         d->box_q[p] = yq;
         if (++d->box_pos >= d->box_len) {
             d->box_pos = 0;
-            float a = 0.0f, b = 0.0f;
+            float sum_i = 0.0f, sum_q = 0.0f;
             for (unsigned k = 0; k < d->box_len; k++) {
-                a += d->box_i[k];
-                b += d->box_q[k];
+                sum_i += d->box_i[k];
+                sum_q += d->box_q[k];
             }
-            d->sum_i = a;
-            d->sum_q = b;
+            d->sum_i = sum_i;
+            d->sum_q = sum_q;
         }
         float fi = d->sum_i, fq = d->sum_q;
         pw += fi * fi + fq * fq;
@@ -272,14 +276,10 @@ static KC_NOINLINE unsigned nfm_rx_feed(nfm_rx *d, const int32_t (*iq)[2], unsig
                 v = 4.0f;
             else if (v < -4.0f)
                 v = -4.0f;
-            float a = nfm_audio_step(d, v);
+            float out_s = nfm_audio_step(d, v);
             if (out < max)
-                audio[out++] = a;
+                audio[out++] = out_s;
         }
-    }
-    if (np) {
-        d->pw_norm += (pn / (float)np - d->pw_norm) * 0.3f;
-        d->pw_mirror += (pm / (float)np - d->pw_mirror) * 0.3f;
     }
     if (npw) {
         float scale = 1.0f / ((float)(d->box_len * d->dec) * (float)(d->box_len * d->dec));
@@ -344,7 +344,12 @@ static KC_NOINLINE void nfm_tx_mod(nfm_tx *m, const float *mic, unsigned n, int1
             f += 0.15f * (float)m->deviation_hz * nfm_sin(m->tone_phase);
             m->tone_phase += m->tone_inc;
         }
-        m->phase += (uint32_t)(int32_t)(f * m->phase_scale);
+        float dp = f * m->phase_scale;
+        if (!(dp > -2147483648.0f))
+            dp = (dp == dp) ? -2147483648.0f : 0.0f;
+        else if (dp > 2147483520.0f)
+            dp = 2147483520.0f;
+        m->phase += (uint32_t)(int32_t)dp;
         out[i][0] = (int16_t)(nfm_cos(m->phase) * (float)amp);
         out[i][1] = (int16_t)(nfm_sin(m->phase) * (float)amp);
     }

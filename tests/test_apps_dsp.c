@@ -157,8 +157,6 @@ static void test_audio_dsp(void) {
     printf("audio_dsp PASS (FFT=%.1f Hz, DTMF=%s, CW='%s')\n", pk_hz, ds.history, cw.text);
 }
 
-/* Modulate a page, push it through a receive channel at a different rate with a carrier
- * offset, IF shift and noise, and decode it with all three baud decoders running. */
 /* Run 1.5 s of 32 kHz audio through nfm_tx, upsample to a 250 kS/s IQ stream 25 kHz off centre
  * with noise, and demodulate it. Returns the 1 kHz audio amplitude over the last 0.5 s. */
 static float nfm_loopback(nfm_rx *d, int with_signal, float noise_amp, float *noise_db,
@@ -173,7 +171,7 @@ static float nfm_loopback(nfm_rx *d, int with_signal, float noise_amp, float *no
     const uint32_t rate = 256000;
     double nco = 0.0, dn = KC_TWO_PI * -25000.0 / rate;
     uint32_t seed = 99u;
-    unsigned fill = 0, t = 0;
+    unsigned fill = 0, t = 0, at = 0;
     double sin_acc = 0.0, cos_acc = 0.0;
     for (unsigned k = 0; k < 48000 / 32; k++) {
         float mic[32];
@@ -194,13 +192,12 @@ static float nfm_loopback(nfm_rx *d, int with_signal, float noise_amp, float *no
                 if (++fill == 2000) {
                     unsigned got = nfm_rx_feed(d, (const int32_t (*)[2])blk, fill, rate, -25000, audio, 400);
                     for (unsigned a = 0; a < got; a++) {
-                        static unsigned at;
                         if (at >= 32000) {
                             double ph = KC_TWO_PI * 1000.0 * at / 32000.0;
                             sin_acc += audio[a] * sin(ph);
                             cos_acc += audio[a] * cos(ph);
                         }
-                        at = (at + 1) % 48000;
+                        at++;
                     }
                     fill = 0;
                 }
@@ -230,6 +227,26 @@ static void test_nfm(void) {
     assert(open && !idle_open);
     assert(sig_ndb + 10.0f < noise_ndb);
     assert(ct >= 0 && NFM_CTCSS[ct] == 885);
+
+    /* Guard against Wasm float-to-int traps on extreme retune offsets or high TX deviation. */
+    static int32_t edge_iq[64][2];
+    static float edge_aud[16];
+    static int16_t edge_tx[16][2];
+    static nfm_tx edge_m;
+    nfm_rx_init(&d, 0, 0);
+    assert(d.deviation_hz > 0 && d.bandwidth_hz > 0);
+    assert(nfm_rx_feed(&d, (const int32_t (*)[2])edge_iq, 64, 0, 0, edge_aud, 16) == 0);
+    (void)nfm_rx_feed(&d, (const int32_t (*)[2])edge_iq, 64, 256000, 300000000, edge_aud, 16);
+    (void)nfm_rx_feed(&d, (const int32_t (*)[2])edge_iq, 64, 256000, -300000000, edge_aud, 16);
+    nfm_tx_init(&edge_m, 50000, 885, 10.0f);
+    float hot_mic[16];
+    for (unsigned i = 0; i < 16; i++)
+        hot_mic[i] = 1e6f;
+    nfm_tx_mod(&edge_m, hot_mic, 16, edge_tx, 22000);
+    for (unsigned i = 0; i < 16; i++)
+        assert(edge_tx[i][0] >= -22000 && edge_tx[i][0] <= 22000 &&
+               edge_tx[i][1] >= -22000 && edge_tx[i][1] <= 22000);
+
     printf("nfm_dsp PASS (CTCSS 88.5 Hz, squelch, 1 kHz audio)\n");
 }
 
