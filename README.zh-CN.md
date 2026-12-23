@@ -192,14 +192,14 @@ zig cc -target wasm32-freestanding -Oz -nostdlib "-Wl,--no-entry" -Ic c/examples
 
 ## APP示例
 
-SDK 源码树包含功能演示应用、三语言基础示例以及实机性能/硬件测试应用。将编译好的 `.kcapp` 复制到 SD 卡 `apps/` 目录即可运行（三个功能演示应用的预编译产物位于仓库 `dist/kcapps/`；如需运行媒体测试，请先执行 `python c/bench/make_assets.py apps/assets` 生成素材并随同 `assets/` 目录复制到 SD 卡）。
+SDK 源码树包含功能演示应用、三语言基础示例以及实机性能/硬件测试应用。将编译好的 `.kcapp` 复制到 SD 卡 `apps/` 目录即可运行（功能演示应用的预编译产物位于仓库 `dist/kcapps/`；如需运行媒体测试，请先执行 `python c/bench/make_assets.py apps/assets` 生成素材并随同 `assets/` 目录复制到 SD 卡）。
 
 | 分类 | 应用 / 产物名 | 源码位置 | 语言 | 说明 |
 |---|---|---|---|---|
 | 功能演示 | 卫星追踪（`sat_tracker.kcapp`） | [c/apps/sat_tracker.c](c/apps/sat_tracker.c)（依赖 `sat_math.h`、`kcapp_gfx.h`） | C | LEO 业余/气象卫星星历预测、指南针/倾角引导、GPS 定位、实时多普勒自动调谐与沙盒保存 QTH 配置（`800 × 454` 图形界面 + 自绘底栏）。 |
 | 功能演示 | ISM 信号分析（`ism_analyzer.kcapp`） | [c/apps/ism_analyzer.c](c/apps/ism_analyzer.c)（依赖 `ism_decode.h`、`kcapp_gfx.h`） | C | 433/315/868/915 MHz 原始 IQ（`kc_iq_wait`）实时包络/逻辑波形、脉冲直方图、OOK/EV1527/PT2262 解码、冻结抓包与沙盒日志记录。 |
 | 功能演示 | 音频示波器（`audio_scope.kcapp`） | [c/apps/audio_scope.c](c/apps/audio_scope.c)（依赖 `audio_dsp.h`、`kcapp_gfx.h`） | C | 机身麦/手咪/FM 接收机三源切换、实时时域波形与 8 kHz 频谱、DTMF/CW 解码，支持扬声器发射 DTMF/CW 测试音与保存日志。 |
-| 功能演示 | 业余无线电信道（`ham_memory.kcapp`） | [c/apps/ham_memory.c](c/apps/ham_memory.c)（依赖 `nfm_dsp.h`、`kcapp_gfx.h`） | C | 从 SD `apps/data/<app>/memories.csv` 读取分区/信道，频谱与 S 表，软件 FM/NFM 接收（噪声静噪、CTCSS 检测、扬声器实时播放），按住 F4 进行 FM 语音发射（仅按住发射，点按不会发射；中继差频、1750 Hz），发射功率限制在该频段校准的最大值，内置默认信道仅接收（`tx_hz` 填 `-` 表示仅接收信道）。**发射前请在发射端口连接天线或 50 Ω 假负载，并仅在持有执照的频段发射**；语音发射默认在麦克风打开时经实时 TX IQ 输出软件 FM（含 CTCSS，需支持麦克风与 TX IQ 并发的固件）；固件 1.5.0 中两者互斥，首次 PTT 失败后本次运行改用固件 FM 调制器+麦克风数据源（无 CTCSS），`-DTX_IQ_VOICE=0` 始终使用该路径；含信道扫描。 |
+| 功能演示 | 业余无线电信道（`ham_memory.kcapp`） | [c/apps/ham_memory.c](c/apps/ham_memory.c)（依赖 `nfm_dsp.h`、`kcapp_gfx.h`） | C | 从 SD `apps/data/<app>/memories.csv` 读取分区/信道，频谱与 S 表，软件 FM/NFM 接收（噪声静噪、CTCSS 检测、扬声器实时播放），按住 F4 进行 FM 语音发射（仅按住发射，点按不会发射；中继差频、1750 Hz），发射功率限制在该频段校准的最大值，内置默认信道仅接收（`tx_hz` 填 `-` 表示仅接收信道）。**发射前请在发射端口连接天线或 50 Ω 假负载，并仅在持有执照的频段发射**；语音发射默认在麦克风打开时经实时 TX IQ 输出软件 FM（含 CTCSS，需支持麦克风与 TX IQ 并发的固件）；固件 1.5.0 中两者互斥（`-EBUSY`），首次 PTT 遇到互斥后本次运行改用固件 FM 调制器+麦克风数据源（无 CTCSS），`-DTX_IQ_VOICE=0` 始终使用该路径；含信道扫描。 |
 | 基础示例 | `00-C-Hello.kcapp` | [c/examples/hello.c](c/examples/hello.c) | C | 最小控制台问候示例，按 ENTER 退出。 |
 | 基础示例 | `01-C-Receiver.kcapp` | [c/examples/receiver.c](c/examples/receiver.c) | C | 接收机接口示例：依次配置并读取原始 FFT、IQ 与 FM 解调 PCM。 |
 | 基础示例 | `02-Go-Display.kcapp` | [go/examples/display/main.go](go/examples/display/main.go) | Go | 图形与输入示例：绘制红绿蓝 RGB565 色块，旋钮或按键切回控制台打印板型、事件与耗时。 |
@@ -215,7 +215,7 @@ SDK 源码树包含功能演示应用、三语言基础示例以及实机性能/
 | 实机测试 | `Bench-media.kcapp` | [c/bench/media.c](c/bench/media.c) | C | 信号源关输出状态下验证 IQ 素材装载与 FM 数据源设置（需搭配 `apps/assets/` 素材）。 |
 | 实机测试 | `Bench-source.kcapp` | [c/bench/source.c](c/bench/source.c) | C | 配置 5 种调制，按 ENTER 后请求一次 PORT1、100 MHz、−80 dBm 短 CW 脉冲（**进入前请将 PORT1 接至 50 Ω 假负载**）。 |
 
-> 上述实机测试应用在结束时均按 ENTER 返回应用列表；三个功能演示应用支持通过底部自绘 F5 键正常退出，所有应用运行中均可长按物理 SHIFT 5 秒强制退出。
+> 上述实机测试应用在结束时均按 ENTER 返回应用列表；功能演示应用支持通过底部自绘 F5 键正常退出，所有应用运行中均可长按物理 SHIFT 5 秒强制退出。
 
 ## 许可证
 
