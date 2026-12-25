@@ -10,11 +10,19 @@
 #include "audio_dsp.h"
 
 enum { SRC_RX = 0, SRC_BOARD_MIC = 1, SRC_HAND_MIC = 2 };
+enum {
+    BLOCK = 2 * AUDIO_FFT_N,
+    PLOT_X = 20, PLOT_W = 760,
+    WAVE_MID = 102, SPEC_BASE = 298,
+    PIXELS_PER_PACKET = (KC_PACKET_MAX - sizeof(kc_app_rect)) / sizeof(uint16_t),
+    BLOCKS_PER_FRAME = 2
+};
 
 static kc_audio_frame rx_pcm;
-static float mic_buf[1024];
-static float ring_pcm[1024];
-static unsigned ring_fill;
+static float mic_buf[KC_SOUND_MAX_FRAMES];
+static float pcm[2][BLOCK], dec2[AUDIO_FFT_N];
+static unsigned writing, filled;
+static int16_t wave_y[PLOT_W], spec_y[PLOT_W], next_y[PLOT_W];
 static float fft_db[AUDIO_FFT_N / 2];
 static audio_dtmf_state dtmf;
 static audio_cw_state cw;
@@ -168,84 +176,198 @@ static KC_NOINLINE void save_decode_log(void) {
     kc_log("[audio_scope] saved decode.log\n");
 }
 
-static KC_NOINLINE void render_audio_ui(unsigned src, float sample_rate, float rms_db,
-                                        float peak_hz, const char *status) {
+/* Each KC_PIXELS call waits for the UI. Keep the background on screen and
+ * pack changed trace segments into as few bounded rectangles as possible. */
+static void flush_rect(int x, int y, int w, int h) {
+    kc_pkt.rect = (kc_app_rect){x, y, w, h};
+    for (int j = 0; j < h; j++) {
+        const uint16_t *row = kc_fb + (y + j) * KC_WIDTH + x;
+        for (int i = 0; i < w; i++)
+            kc_pkt.data[j * w + i] = row[i];
+    }
+    kc_pixels(&kc_pkt);
+}
+
+static void draw_keys(unsigned src) {
+    gfx_softkeys(src == SRC_RX ? "F1 SRC:RX" : src == SRC_BOARD_MIC ? "F1 SRC:MIC" : "F1 SRC:HND",
+                 "F2 TX DTMF", "F3 TX CW", "F4 SAVE LOG", "F5 EXIT");
+}
+
+static void draw_background(unsigned src) {
     gfx_clear(COL_BG);
     gfx_fill(0, 0, KC_WIDTH, 28, COL_PANEL);
     gfx_fill(0, 28, KC_WIDTH, 1, COL_EDGE);
     gfx_text(10, 7, "AUDIO / CW / DTMF SCOPE", COL_GREEN, 2);
+    gfx_fill(12, 36, 776, 132, COL_PANEL);
+    gfx_rect(12, 36, 776, 132, COL_EDGE);
+    gfx_line(13, WAVE_MID, 786, WAVE_MID, COL_GRID);
+    gfx_text(20, 41, "TIME-DOMAIN WAVEFORM (RISING-EDGE TRIGGER)", COL_DIM, 1);
+    gfx_fill(12, 176, 776, 128, COL_PANEL);
+    gfx_rect(12, 176, 776, 128, COL_EDGE);
+    gfx_text(20, 181, "AUDIO SPECTRUM (0 - 8 kHz)   [YELLOW=CW PITCH]", COL_DIM, 1);
+    gfx_fill(12, 312, 776, 100, COL_PANEL);
+    gfx_rect(12, 312, 776, 100, COL_EDGE);
+    for (int x = 0; x < PLOT_W; x++) {
+        wave_y[x] = WAVE_MID;
+        spec_y[x] = SPEC_BASE;
+        gfx_px(PLOT_X + x, WAVE_MID, COL_GREEN);
+        gfx_px(PLOT_X + x, SPEC_BASE, COL_CYAN);
+    }
+    draw_keys(src);
+    gfx_flush();
+}
 
-    char hdr[96];
+/* A changed vertex affects both adjacent line segments, including their
+ * previous extents. Split at a shared vertex so no column is left stale. */
+static KC_NOINLINE void draw_trace(int16_t *last, uint16_t color) {
+    int left = -1, right = 0, top = 0, bottom = 0;
+    for (int x = 1; x < PLOT_W; x++) {
+        int a = last[x - 1], b = last[x], c = next_y[x - 1], d = next_y[x];
+        gfx_line(PLOT_X + x - 1, c, PLOT_X + x, d, color);
+        last[x - 1] = c;
+        if (a == c && b == d)
+            continue;
+        int lo = a < b ? a : b, hi = a > b ? a : b;
+        if (c < lo) lo = c;
+        if (d < lo) lo = d;
+        if (c > hi) hi = c;
+        if (d > hi) hi = d;
+        int y0 = lo < top ? lo : top, y1 = hi > bottom ? hi : bottom;
+        if (left >= 0 && (x - left + 1) * (y1 - y0 + 1) > PIXELS_PER_PACKET) {
+            flush_rect(PLOT_X + left, top, right - left + 1, bottom - top + 1);
+            left = -1;
+        }
+        top = left < 0 ? lo : y0;
+        bottom = left < 0 ? hi : y1;
+        if (left < 0) left = x - 1;
+        right = x;
+    }
+    last[PLOT_W - 1] = next_y[PLOT_W - 1];
+    if (left >= 0)
+        flush_rect(PLOT_X + left, top, right - left + 1, bottom - top + 1);
+}
+
+static void draw_wave(const float *samples) {
+    unsigned trig = 0;
+    for (unsigned i = 1; i < AUDIO_FFT_N; i++) {
+        if (samples[i - 1] <= 0.0f && samples[i] > 0.0f) {
+            trig = i;
+            break;
+        }
+    }
+    gfx_fill(PLOT_X, 52, PLOT_W, 113, COL_PANEL);
+    gfx_fill(PLOT_X, WAVE_MID, PLOT_W, 1, COL_GRID);
+    for (unsigned x = 0; x < PLOT_W; x++) {
+        unsigned idx = trig + x * AUDIO_FFT_N / PLOT_W;
+        int y = WAVE_MID - (int)(samples[idx] * 56.0f);
+        next_y[x] = y < 52 ? 52 : y > 164 ? 164 : y;
+    }
+    draw_trace(wave_y, COL_GREEN);
+}
+
+static void draw_spectrum(float rate) {
+    static int old_marker = -1;
+    gfx_fill(PLOT_X, 192, PLOT_W, 109, COL_PANEL);
+    int marker = (int)(cw.pitch_hz * PLOT_W / (rate * 0.25f));
+    if (marker < 0 || marker >= PLOT_W) marker = -1;
+    if (marker >= 0)
+        gfx_fill(PLOT_X + marker, 192, 1, 109, COL_YELLOW);
+    for (unsigned x = 0; x < PLOT_W; x++) {
+        unsigned bin = x * (AUDIO_FFT_N / 2) / PLOT_W;
+        int y = SPEC_BASE - (int)((fft_db[bin] + 95.0f) * 104.0f / 95.0f);
+        next_y[x] = y < 194 ? 194 : y > SPEC_BASE ? SPEC_BASE : y;
+    }
+    draw_trace(spec_y, COL_CYAN);
+    if (marker != old_marker) {
+        if (old_marker >= 0) flush_rect(PLOT_X + old_marker, 192, 1, 109);
+        if (marker >= 0) flush_rect(PLOT_X + marker, 192, 1, 109);
+        old_marker = marker;
+    }
+}
+
+static void update_text(int x, int y, const char *text, char *last, uint16_t color, int scale) {
+    unsigned i = 0;
+    while (text[i] && text[i] == last[i]) i++;
+    if (text[i] == last[i]) return;
+    while (text[i]) {
+        last[i] = text[i];
+        i++;
+    }
+    last[i] = 0;
+    int w = KC_WIDTH - x - 20, h = 7 * scale;
+    gfx_fill(x, y, w, h, COL_PANEL);
+    gfx_text(x, y, text, color, scale);
+    flush_rect(x, y, w, h);
+}
+
+static void draw_readings(const char *status, float rms_db, float peak_hz) {
+    static char header[64], digits[64], morse[64];
+    char text[64];
     kc_strbuf sb;
-    sb_init(&sb, hdr, sizeof(hdr));
+    sb_init(&sb, text, sizeof(text));
     sb_str(&sb, status);
     sb_str(&sb, "  RMS:");
     sb_fixed(&sb, rms_db, 1);
     sb_str(&sb, "dB  PK:");
     sb_fixed(&sb, peak_hz, 0);
     sb_str(&sb, "Hz");
-    gfx_text(410, 10, hdr, COL_CYAN, 1);
+    update_text(410, 10, text, header, COL_CYAN, 1);
 
-    const int ox = 12, oy = 36, ow = 776, oh = 132;
-    gfx_fill(ox, oy, ow, oh, COL_PANEL);
-    gfx_rect(ox, oy, ow, oh, COL_EDGE);
-    gfx_line(ox + 1, oy + oh / 2, ox + ow - 2, oy + oh / 2, COL_GRID);
-    gfx_text(ox + 8, oy + 5, "TIME-DOMAIN WAVEFORM (RISING-EDGE TRIGGER)", COL_DIM, 1);
-    unsigned trig = 0;
-    for (unsigned i = 1; i < 256u; i++) {
-        if (ring_pcm[i - 1] <= 0.0f && ring_pcm[i] > 0.01f) {
-            trig = i;
-            break;
-        }
-    }
-    int prev_y = oy + oh / 2;
-    for (int px = 0; px < ow - 16; px++) {
-        unsigned idx = trig + (unsigned)px * 256u / (unsigned)(ow - 16);
-        if (idx >= 512u) idx = 511u;
-        int py = oy + oh / 2 - (int)(ring_pcm[idx] * (float)(oh / 2 - 10));
-        if (py < oy + 16) py = oy + 16;
-        if (py > oy + oh - 4) py = oy + oh - 4;
-        if (px > 0) gfx_line(ox + 8 + px - 1, prev_y, ox + 8 + px, py, COL_GREEN);
-        prev_y = py;
-    }
-
-    const int fx = 12, fy = 176, fw = 776, fh = 128;
-    gfx_fill(fx, fy, fw, fh, COL_PANEL);
-    gfx_rect(fx, fy, fw, fh, COL_EDGE);
-    gfx_text(fx + 8, fy + 5, "AUDIO SPECTRUM (0 - 8 kHz)   [YELLOW=CW PITCH]", COL_DIM, 1);
-    int cw_x = fx + 8 + (int)(cw.pitch_hz / (sample_rate * 0.25f) * (float)(fw - 16));
-    if (cw_x > fx + 8 && cw_x < fx + fw - 8)
-        gfx_line(cw_x, fy + 16, cw_x, fy + fh - 4, COL_YELLOW);
-    int prev_sy = fy + fh - 6;
-    for (int px = 0; px < fw - 16; px++) {
-        unsigned bi = (unsigned)px * (AUDIO_FFT_N / 2u) / (unsigned)(fw - 16);
-        int py = fy + fh - 6 - (int)((fft_db[bi] + 95.0f) * (float)(fh - 24) / 95.0f);
-        if (py < fy + 18) py = fy + 18;
-        if (py > fy + fh - 6) py = fy + fh - 6;
-        if (px > 0) gfx_line(fx + 8 + px - 1, prev_sy, fx + 8 + px, py, COL_CYAN);
-        prev_sy = py;
-    }
-
-    gfx_fill(12, 312, 776, 100, COL_PANEL);
-    gfx_rect(12, 312, 776, 100, COL_EDGE);
-    char line1[96], line2[96];
-    sb_init(&sb, line1, sizeof(line1));
+    sb_init(&sb, text, sizeof(text));
     sb_str(&sb, "DTMF: ");
     sb_str(&sb, dtmf.len ? dtmf.history : "(listening 697-1633 Hz)");
-    gfx_text(22, 330, line1, COL_YELLOW, 2);
+    update_text(22, 330, text, digits, COL_YELLOW, 2);
 
-    sb_init(&sb, line2, sizeof(line2));
+    sb_init(&sb, text, sizeof(text));
     sb_str(&sb, "CW ");
     sb_u64(&sb, (uint64_t)(1200.0f / (cw.dot_ms > 10.0f ? cw.dot_ms : 60.0f)), 1, '0');
     sb_str(&sb, "WPM @");
     sb_u64(&sb, (uint64_t)cw.pitch_hz, 1, '0');
     sb_str(&sb, "Hz: ");
-    sb_str(&sb, cw.text_len ? cw.text : "(listening)");
-    gfx_text(22, 368, line2, COL_TEXT, 2);
+    unsigned room = sizeof(text) - 1 - sb.len;
+    unsigned skip = cw.text_len > room ? cw.text_len - room : 0;
+    sb_str(&sb, cw.text_len ? cw.text + skip : "(listening)");
+    update_text(22, 368, text, morse, COL_TEXT, 2);
+}
 
-    gfx_softkeys(src == SRC_RX ? "F1 SRC:RX" : src == SRC_BOARD_MIC ? "F1 SRC:MIC" : "F1 SRC:HND",
-                 "F2 TX DTMF", "F3 TX CW", "F4 SAVE LOG", "F5 EXIT");
-    gfx_flush();
+/* Keep decoding every block. The display uses the most recent complete
+ * block even when the next read ends partway through a new one. */
+static unsigned consume(const float *in, unsigned count, float rate) {
+    unsigned blocks = 0;
+    for (unsigned i = 0; i < count; i++) {
+        pcm[writing][filled++] = in[i];
+        if (filled < BLOCK) continue;
+        const float *block = pcm[writing];
+        for (unsigned k = 0; k < AUDIO_FFT_N; k++)
+            dec2[k] = 0.5f * (block[2 * k] + block[2 * k + 1]);
+        audio_dtmf_step(&dtmf, dec2, AUDIO_FFT_N, rate * 0.5f);
+        audio_cw_step(&cw, dec2, AUDIO_FFT_N / 2, rate * 0.5f);
+        audio_cw_step(&cw, dec2 + AUDIO_FFT_N / 2, AUDIO_FFT_N / 2, rate * 0.5f);
+        filled = 0;
+        writing ^= 1u;
+        blocks++;
+    }
+    return blocks;
+}
+
+static unsigned read_audio(unsigned src, float *rate) {
+    if (src == SRC_RX) {
+        int32_t n = kc_audio(&rx_pcm);
+        if (n <= (int32_t)sizeof(kc_app_block)) return 0;
+        if (rx_pcm.header.rate) *rate = (float)rx_pcm.header.rate;
+        return consume(rx_pcm.samples, rx_pcm.header.count, *rate);
+    }
+    *rate = (float)KC_SOUND_RATE;
+    unsigned blocks = 0;
+    /* Up to one 8192-sample service queue per pass, then poll keys again. */
+    for (unsigned i = 0; i < 5; i++) {
+        int32_t bytes = kc_mic_read(mic_buf, KC_SOUND_MAX_FRAMES);
+        if (bytes <= 0) break;
+        unsigned n = (unsigned)bytes / sizeof(float);
+        blocks += consume(mic_buf, n, *rate);
+        if (n < KC_SOUND_MAX_FRAMES) break;
+    }
+    return blocks;
 }
 
 KC_MAIN void kc_main(void) {
@@ -258,14 +380,18 @@ KC_MAIN void kc_main(void) {
     int knob_rx = 0;
     float sample_rate = (float)KC_SOUND_RATE;
     float rms_db = -90.0f, peak_hz = 0.0f;
-    char status[48] = "BOARD MIC 32 kHz";
+    const char *status = "BOARD MIC 32 kHz";
+    unsigned pending = 0;
+    int redraw = 1;
+    draw_background(src);
 
     if (start_source(src, rx_hz, &port) != 0) {
         src = SRC_RX;
-        start_source(src, rx_hz, &port);
+        status = start_source(src, rx_hz, &port) == 0 ? "RX FM AUDIO" : "INPUT ERROR";
+        draw_keys(src);
+        flush_rect(0, KC_HEIGHT - 33, 159, 33);
     }
 
-    uint32_t last_draw = 0;
     unsigned prev_dtmf_len = 0, prev_cw_len = 0;
 
     for (;;) {
@@ -277,25 +403,32 @@ KC_MAIN void kc_main(void) {
             } else if (key.code == 0x8001) { /* F1: Cycle audio source */
                 stop_source(src);
                 src = (src + 1u) % 3u;
-                start_source(src, rx_hz, &port);
-                kc_strbuf sb;
-                sb_init(&sb, status, sizeof(status));
-                sb_str(&sb, src == SRC_RX ? "RX FM AUDIO" : src == SRC_BOARD_MIC ? "BOARD MIC" : "HAND MIC");
+                status = src == SRC_RX ? "RX FM AUDIO" :
+                         src == SRC_BOARD_MIC ? "BOARD MIC 32 kHz" : "HAND MIC 32 kHz";
+                if (start_source(src, rx_hz, &port) != 0) status = "INPUT ERROR";
+                filled = pending = 0;
+                rms_db = -120.0f;
+                peak_hz = 0.0f;
+                redraw = 1;
+                draw_keys(src);
+                flush_rect(0, KC_HEIGHT - 33, 159, 33);
             } else if (key.code == 0x8002) { /* F2: Play DTMF Test */
                 play_dtmf_test(src, rx_hz, &port);
+                filled = pending = 0;
             } else if (key.code == 0x8003) { /* F3: Play CW Beacon */
                 play_cw_beacon(src, rx_hz, &port, cw.pitch_hz);
+                filled = pending = 0;
             } else if (key.code == 0x8004) { /* F4: Save decoded log */
                 save_decode_log();
-                kc_strbuf sb;
-                sb_init(&sb, status, sizeof(status));
-                sb_str(&sb, "SAVED decode.log");
+                status = "SAVED decode.log";
+                redraw = 1;
             } else if (key.code == 0x801f) { /* ENTER: Toggle knob target (CW pitch vs RX freq) */
                 knob_rx = !knob_rx;
             } else if (key.code == 0x10000) {
                 if (knob_rx && src == SRC_RX) {
                     rx_hz = (uint32_t)((int64_t)rx_hz + (int64_t)key.delta * 12500);
                     start_source(src, rx_hz, &port);
+                    filled = pending = 0;
                 } else {
                     cw.pitch_hz += (float)key.delta * 25.0f;
                     if (cw.pitch_hz < 400.0f) cw.pitch_hz = 400.0f;
@@ -304,43 +437,9 @@ KC_MAIN void kc_main(void) {
             }
         }
 
-        const float *in = 0;
-        unsigned got = 0;
-        if (src == SRC_RX) {
-            int32_t n = kc_audio(&rx_pcm);
-            if (n > (int32_t)sizeof(kc_app_block) && rx_pcm.header.count > 0) {
-                in = rx_pcm.samples;
-                got = rx_pcm.header.count;
-                if (rx_pcm.header.rate)
-                    sample_rate = (float)rx_pcm.header.rate;
-            }
-        } else {
-            int32_t n = kc_mic_read(mic_buf, 512);
-            if (n > 0) {
-                in = mic_buf;
-                got = (unsigned)n / 4u;
-                sample_rate = (float)KC_SOUND_RATE;
-            }
-        }
-
-        if (got > 0 && in) {
-            for (unsigned i = 0; i < got; i++) {
-                ring_pcm[ring_fill++] = in[i];
-                if (ring_fill >= 512u) {
-                    /* Decimate 2x (to 16 kHz) for 256-pt FFT (0..8 kHz) & Goertzel blocks. */
-                    float dec2[256];
-                    for (unsigned k = 0; k < 256u; k++)
-                        dec2[k] = 0.5f * (ring_pcm[k * 2] + ring_pcm[k * 2 + 1]);
-                    float rate2 = sample_rate * 0.5f;
-                    float peak_bin = 0.0f;
-                    audio_fft256(dec2, fft_db, &peak_bin, &rms_db);
-                    peak_hz = peak_bin * rate2 / (float)AUDIO_FFT_N;
-                    audio_dtmf_step(&dtmf, dec2, 256u, rate2);
-                    audio_cw_step(&cw, dec2, 128u, rate2);
-                    audio_cw_step(&cw, dec2 + 128, 128u, rate2);
-                    ring_fill = 0;
-                }
-            }
+        unsigned complete = read_audio(src, &sample_rate);
+        if (complete) {
+            pending += complete;
             if (dtmf.len != prev_dtmf_len) {
                 prev_dtmf_len = dtmf.len;
                 kc_log("[dtmf] ");
@@ -355,11 +454,18 @@ KC_MAIN void kc_main(void) {
             }
         }
 
-        uint32_t now_ms = kc_now_ms();
-        if (now_ms - last_draw < 80u)
-            continue;
-        last_draw = now_ms;
-
-        render_audio_ui(src, sample_rate, rms_db, peak_hz, status);
+        /* Clock repaint from the audio stream, without a synchronous KC_MILLIS
+         * request for every read. Never replay old frames after a slow paint. */
+        if (!redraw && pending < BLOCKS_PER_FRAME) continue;
+        if (pending) {
+            float peak_bin;
+            audio_fft256(dec2, fft_db, &peak_bin, &rms_db);
+            peak_hz = peak_bin * sample_rate / (2.0f * AUDIO_FFT_N);
+            draw_wave(pcm[writing ^ 1u]);
+            draw_spectrum(sample_rate);
+            pending = 0;
+        }
+        draw_readings(status, rms_db, peak_hz);
+        redraw = 0;
     }
 }
