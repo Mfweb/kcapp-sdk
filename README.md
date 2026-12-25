@@ -174,6 +174,7 @@ Copy built `.kcapp` binaries to `apps/` on the SD card. For `c/bench/media.c`, g
 | Showcase | [c/apps/sat_tracker.c](c/apps/sat_tracker.c) | C | LEO amateur & weather satellite pass predictor with compass/tilt guidance, GPS, live Doppler receiver tuning, and sandboxed QTH storage (`800 × 454` UI). |
 | Showcase | [c/apps/ism_analyzer.c](c/apps/ism_analyzer.c) | C | 315/433/868/915 MHz buffered IQ (`kc_iq_wait`) envelope & logic scope, pulse-width histogram, OOK/EV1527/PT2262 decoder, freeze, and log export. |
 | Showcase | [c/apps/audio_scope.c](c/apps/audio_scope.c) | C | Switchable board-mic / hand-mic / FM RX audio scope with live waveform, 8 kHz spectrum, DTMF/CW decoding, test-tone output, and log export. |
+| Showcase | [c/apps/ham_memory.c](c/apps/ham_memory.c) | C | Zone/memory channel browser (`memories.csv`), spectrum and S-meter, software NFM/FM receiver with squelch and CTCSS, channel scanner, and hold-F4 FM voice TX with repeater offsets and 1750 Hz burst (**connect an antenna or 50 Ω dummy load before transmitting**). |
 | Example | [c/examples/hello.c](c/examples/hello.c) | C | Minimal console greeting; press Enter to exit. |
 | Example | [c/examples/receiver.c](c/examples/receiver.c) | C | Configures raw RX for FFT and IQ reads, then switches to FM for decoded PCM. |
 | Example | [c/examples/modes.c](c/examples/modes.c) | C | Probes receiver configuration return codes across demod modes 0–19. |

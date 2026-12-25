@@ -174,6 +174,7 @@ ktos-mcp --app-stop
 | 功能演示 | [c/apps/sat_tracker.c](c/apps/sat_tracker.c) | C | LEO 业余/气象卫星过境预测，带指南针/倾角引导、GPS、实时多普勒调谐与沙盒 QTH 存储（`800 × 454` 界面）。 |
 | 功能演示 | [c/apps/ism_analyzer.c](c/apps/ism_analyzer.c) | C | 315/433/868/915 MHz 缓冲 IQ（`kc_iq_wait`）包络/逻辑示波器、脉宽直方图、OOK/EV1527/PT2262 解码、冻结抓包与日志导出。 |
 | 功能演示 | [c/apps/audio_scope.c](c/apps/audio_scope.c) | C | 机身麦/手咪/FM 接收机三源音频示波器，含实时波形、8 kHz 频谱、DTMF/CW 解码、测试音输出与日志导出。 |
+| 功能演示 | [c/apps/ham_memory.c](c/apps/ham_memory.c) | C | 分区/记忆信道浏览（`memories.csv`）、频谱与 S 表、带静噪与 CTCSS 的软件 FM/NFM 接收、信道扫描及按住 F4 的 FM 语音发射（中继差频与 1750 Hz 突发音，**发射前请接天线或 50 Ω 假负载**）。 |
 | 基础示例 | [c/examples/hello.c](c/examples/hello.c) | C | 最小控制台问候示例，按 Enter 退出。 |
 | 基础示例 | [c/examples/receiver.c](c/examples/receiver.c) | C | 依次配置原始接收读取 FFT 与 IQ，随后切至 FM 读取解调 PCM。 |
 | 基础示例 | [c/examples/modes.c](c/examples/modes.c) | C | 探测当前设备对 0–19 各接收解调模式的配置返回值。 |
