@@ -1,28 +1,41 @@
-# KC908 App SDK
+# KC908 App SDK (ABI 1)
 
-> **Branch note (`dev`):** `main` tracks the currently released KTOS firmware. This `dev` branch documents and prepares SDK additions for upcoming firmware releases (some behaviors noted below require unreleased development firmware).
+[简体中文](README.zh-CN.md) · [Device Benchmarks](BENCHMARKS.md)
 
-Build an app in C, C++, Go or Rust, copy its WebAssembly module to `apps/` on the SD card, then open **Home → Apps** on the KC908. The SDK provides ABI 1 bindings for the display, keys, receiver, signal source and audio. [简体中文](README.zh-CN.md) · [Device benchmarks](BENCHMARKS.md)
+Freestanding WebAssembly v1 SDK for building **KC908 / KTOS** apps in **C, C++, Go (TinyGo), or Rust** with no WASI runtime required. Copy compiled `.kcapp` modules to `apps/` on the SD card and launch them from **Home → Apps** on the KC908.
 
-## Build your first app
+## Branch Strategy
 
-The C example prints a greeting and exits when you press Enter. Run this from the SDK root with Clang and `wasm-ld` installed.
+| Branch | Target KTOS Firmware | Notes |
+|---|---|---|
+| `main` | **Released** KTOS firmware | Mainline branch compatible with the latest published KTOS firmware release. |
+| `dev` | **Unreleased** KTOS firmware | Active development branch tracking upcoming firmware ABI additions and SDK updates. |
+
+## Build Your First App
+
+All commands below run from the SDK root directory.
+
+### C / C++
+
+Requires Clang with `wasm-ld` (or `zig cc -target wasm32-freestanding`). Add the SDK's `c/` directory to your include path: `c/kcapp.h` defines the raw ABI, `c/kcapp_client.h` provides typed inline wrappers, and `c/kcapp_lvgl.h` adapts LVGL 9 partial RGB565 rendering. Export your entry point as `KC_MAIN void kc_main(void)`.
 
 ```sh
 clang --target=wasm32-unknown-unknown -Oz -nostdlib -Wl,--no-entry -Ic c/examples/hello.c -o hello.kcapp
 ```
 
-You can also use `zig cc -target wasm32-freestanding` with the same optimization and linker flags. In your own C or C++ project, add the SDK's `c/` directory to the compiler include path. Include `kcapp_client.h` for typed calls and export your entry point as `KC_MAIN void kc_main(void)`. C++ can use the same headers and a freestanding toolchain. For an LVGL 9 display, use `kcapp_lvgl.h` with a partial RGB565 draw buffer.
+### Go (TinyGo)
 
-**Go.** Install Go, TinyGo and Binaryen. The sample uses a regular `package main`. From the SDK root, build it with the following command.
+Requires Go (1.24+), TinyGo, and Binaryen (`wasm-opt`). Apps use a standard `package main` and `func main()`; the helper script preserves TinyGo runtime initialization and exports `kc_main`.
 
 ```sh
 (cd go && python build_app.py -o ../display.kcapp ./examples/display)
 ```
 
-The build helper accepts `--tinygo`. Set `WASMOPT` if `wasm-opt` is outside your PATH. In a separate Go project, require `kc908.dev/kcapp v0.0.0` and replace it with the local SDK's `go/` directory. Reuse buffers in long-running apps, since TinyGo's default allocator for this target retains allocations.
+Pass `--tinygo` to specify a custom TinyGo binary or set `WASMOPT` if `wasm-opt` is outside `PATH`. In an external Go module, reference this SDK via `go mod edit -require=kc908.dev/kcapp@v0.0.0 -replace=kc908.dev/kcapp=/path/to/kcapp-sdk/go`. Reuse buffers in long-running apps because TinyGo's default allocator for this target is leaking.
 
-**Rust.** Install `wasm32-unknown-unknown` with rustup. The example uses `#![no_std]` and exports `kc_main`. In your own crate, add a path dependency on the SDK's `rust/` directory.
+### Rust
+
+Requires Rust with the `wasm32-unknown-unknown` target. Apps use `#![no_std]` and export `kc_main`. In an external crate, add `kcapp = { path = "/path/to/kcapp-sdk/rust" }` under `[dependencies]`.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -30,123 +43,170 @@ rustup target add wasm32-unknown-unknown
 cp rust/target/wasm32-unknown-unknown/release/examples/decoders.wasm decoders.kcapp
 ```
 
-On PowerShell set `$env:RUSTFLAGS = '-C target-cpu=mvp'` before running Cargo.
+On Windows PowerShell, set `$env:RUSTFLAGS = '-C target-cpu=mvp'` before running `cargo`.
 
-## Optional app metadata
+## Optional App Metadata (`app_name.py`)
 
-A freshly built module can be installed as is. The list uses the filename when there is no display name. It shows the author and version at the right only when supplied. You can set any combination after compiling, in any language.
+Compiled `.kcapp` modules work immediately without metadata (the launcher displays the filename). Use `app_name.py` to attach or edit optional metadata stored in Wasm custom sections:
 
 ```sh
 python app_name.py hello.kcapp --name "Spectrum Notes" --author "North Lab" --version "1.2.0"
-python app_name.py hello.kcapp --version "1.3.0-rc1"
+python app_name.py hello.kcapp --type demod --demod-category analog
 python app_name.py hello.kcapp --author ""
 ```
 
-Edits preserve omitted fields. An empty string removes that field. Use `-o other.kcapp` to keep the input file, or the original positional form `python app_name.py hello.kcapp "Spectrum Notes"` to change only the name.
+Omitted fields are preserved; passing an empty string clears that field. Use `-o output.kcapp` to keep the input file unchanged, or the shorthand `python app_name.py hello.kcapp "Spectrum Notes"` to set only the title. Editing metadata changes the module hash and triggers fresh compilation on the next launch.
 
-| Field | Wasm custom section | Maximum UTF-8 bytes |
+| Field | Wasm Custom Section | Max UTF-8 Bytes |
 |---|---|---:|
 | Display name | `kcapp.title` | 95 |
 | Author | `kcapp.author` | 63 |
 | Version | `kcapp.version` | 31 |
 | App type | `kcapp.type` (`app` or `demod`) | 15 |
-| Demod category | `kcapp.demod.category` (`analog`, `voice`, `broadcast`, `nav`) | 15 |
+| Demodulator category | `kcapp.demod.category` (`analog`, `voice`, `broadcast`, `nav`) | 15 |
 
-A section's payload after its section name is the UTF-8 text, with no trailing NUL. Version is display text and accepts values such as `2026.11` or `v1.0-beta`. The SDK checks lengths, leading/trailing ASCII spaces and control characters. Earlier firmware with display-name support can still read the title. A metadata edit changes the module's content and may trigger compilation on its next launch.
+## Running & Debugging on the KC908
 
-## Using the device
+- **On-device launcher**: Copy `.kcapp` files to `apps/` on the SD card and open **Home → Apps**. Select an app with the knob and press **Enter** or **F1** (**F2** rescans the card). On first launch of an uncached app, choose between AOT native compilation (cached for subsequent launches) or direct execution via the Fast Interpreter. While running, the app owns the entire 800 × 454 area including the bottom FN bar and **F1–F5**; holding physical **Shift** for 5 seconds always forces exit.
+- **USB3 upload & console tailing**: When KTOS USB3 MCP mode is active, `ktos-mcp` can upload, launch, stop, and stream `KC_CONSOLE` output (available in both console and graphics modes):
 
-Select an app with the knob, then press Enter or F1. F2 rescans the card. On first launch of an uncached app, the host asks whether to compile optimized native code (cached for future launches) or run directly via the Fast Interpreter. Return from `kc_main` or call the SDK exit function to finish. While the app is running, the entire bottom FN area and F1–F5 keys belong to the app; holding physical Shift for five seconds always forces exit.
+```sh
+ktos-mcp --app-upload sat_tracker.kcapp --app-run --app-tail
+ktos-mcp --app-stop
+```
 
-| API group | What an app can do |
-|---|---|
-| System and input | Read the board type, display dimensions, monotonic milliseconds, key codes (`0x80xx` press, `0x40xx` long, `0x20xx` repeat, optional `0x10xx` release via `KC_KEY_CONFIG` = 50, physical/virtual PTTx `0x8044`/`0x1044`), live held-key & PTTx state (`KC_KEY_STATE` = 51), and signed knob movement. |
-| Display | Write UTF-8 console text or submit RGB565 rectangles to an 800 × 454 surface (including the bottom FN bar area). |
-| Receiver | Configure tuning, span, bandwidth, port (1=P1, 2=P2, or 3=P1+P2 coherent dual RX with `demod=0` on bidirectional boards) and demodulation (including DRM30/DRM+ `demod=19`). Read FFT bins, integer I/Q pairs (or interleaved `[P1_I,P1_Q,P2_I,P2_Q]` quads), decoded PCM, digital status text, ADS-B targets, GPS fixes and DRM status/services/text/configuration (`KC_DRM_*`) when available. Release the receiver when finished. |
-| Signal source & duplex | Query RF port/duplex capabilities (`KC_CAPS`). Configure CW, AM, FM, PM, IQ file, or real-time baseband TX IQ (`KC_MOD_TX_IQ = 5` via `KC_TX_IQ_WRITE` streaming/AWG loop). Supports full-duplex concurrent RX + TX on opposite ports (P1 TX + P2 RX on unidirectional boards; either direction on bidirectional boards), coherent dual-port TX (`port = 3`, 1–6 GHz direct band on bidirectional boards), and concurrent microphone capture (`KC_SOUND_BOARD_MIC` / `KC_SOUND_HAND_MIC`) + live TX IQ (`KC_MOD_TX_IQ`) on custom FPGA firmware. For `KC_SOURCE_FM_DATA`, `bitrate` (`1200`/`9600`) is required only for `TX_APRS` (`source = 1`); non-APRS FM sources accept `bitrate = 0`. |
-| Audio | Open the speaker, built-in microphone or hand-mic input. Transfer mono float32 PCM at a nominal 32 kHz, up to 2,000 frames per call. Drain playback before closing. Built-in/hand mic can coexist with live TX IQ (`KC_MOD_TX_IQ`) in either open/start order. |
-| Sensors & clock | Read-only magnetic heading, tilt/accelerometer, magnetometer, barometric pressure, altitude, temperatures (`KC_SENSORS`), and UTC wall-clock + timezone offset (`KC_WALLTIME`). |
-| Sandboxed storage | Isolated per-app persistent directory `apps/data/<app>/` with flat ASCII leaf names, 256 KiB max per file, 32 files / 2 MiB max per app, atomic writes via `kc_sd_lease` off the UI thread, and zero direct filesystem access in the unprivileged Wasm worker. |
-| USB3 debugging | Upload verified WebAssembly v1 `.kcapp` modules (<= 4 MiB), launch/stop inside the standard sandbox, and tail guest `KC_CONSOLE` output (works in graphics mode too) via `ktos-mcp` (`app_upload`, `app_launch`, `app_stop`, `app_console`, or `-app-upload -app-run -app-tail`). |
+The same operations are exposed as MCP tools: `app_list`, `app_scan`, `app_upload`, `app_remove`, `app_launch`, `app_stop`, and `app_console`.
 
-ABI 1 uses little-endian values. Successful reads return bytes, control calls return zero, and failures return a negative error code. Common results are `-11` for data pending, `-16` for a busy device and `-105` for insufficient buffer space. FFT and the nonblocking IQ read deliver the latest available block. Speaker and microphone share hardware, so close one endpoint before opening another. Named IQ, voice and SSTV assets are single filenames under `apps/assets/`. [C bindings](c/kcapp_client.h) · [Go bindings](go/kcapp.go) · [Rust bindings](rust/src/lib.rs)
+## ABI 1 Reference
 
-For continuous DSP, configure raw IQ and call C `kc_iq_wait`, Go `WaitIQ`, or Rust `wait_iq` in a loop. The first wait subscribes. A wait returns the oldest queued block or sleeps until a block arrives. A wait that times out after about 250 ms returns `-11`. The queue holds 128 blocks and discards the oldest on overflow. Check consecutive sequence numbers (modulo 2³²) for gaps. The block count and sample rate determine the buffered duration. Retuning resets the queue. This call requires firmware with buffered IQ support.
+All three language bindings call the single Wasm import `kc.call(op, ptr, len)`. Structures use fixed-width little-endian fields, with a maximum transfer size of **32,768 bytes** per call. Reads return byte count produced, control calls return `0`, and errors return negative Linux `errno` values (commonly `-11` `-EAGAIN`, `-16` `-EBUSY`, `-34` `-ERANGE`, `-105` `-ENOBUFS`, `-1` `-EPERM`).
 
-To play a software demodulator live, configure single-port raw IQ (`demod = 0`, `port = 1` or `2`) first, then open the speaker once IQ is arriving. Submit mono PCM at 32 kHz while continuing to consume IQ and retain unwritten audio for retry. On upcoming firmware (`dev` / next release), retuning while staying in single-port raw IQ keeps the companion speaker open transparently: `speaker_write` returns `-11` (`-EAGAIN`) and `sound_drain` returns `0` during the brief retune pause, and playback reopens automatically once IQ resumes (no manual close/reopen needed). Switching to `demod != 0` or `port = 3` while the companion speaker is open returns `-16` (`-EBUSY`); close the speaker first before leaving single-port raw IQ.
+Source bindings: [c/kcapp.h](c/kcapp.h) · [c/kcapp_client.h](c/kcapp_client.h) · [go/kcapp.go](go/kcapp.go) · [rust/src/lib.rs](rust/src/lib.rs)
 
-For software voice/CTCSS/digital TX on upcoming firmware (`dev` / next release), board mic (`2`) and hand mic (`3`) can run concurrently with live baseband TX IQ (`KC_MOD_TX_IQ = 5`) in either start/stop order, including multiple TX re-keys while the mic remains open. Non-live-IQ transmit modes (CW/AM/FM/PM/IQ file), standalone speaker playback, and full-duplex RX+TX remain mutually exclusive with microphone capture (`-16`). When using `KC_SOURCE_FM_DATA`, `bitrate` (`1200` or `9600`) is validated only for `TX_APRS` (`source = 1`); internal tone, SSTV, mic, and voice WAV sources accept `bitrate = 0`.
-
-## RADIO FPGA modem
-
-These calls need a matching development firmware and RADIO image. ABI 1 calls 1–39 keep their numbers. Query `kc_modem_caps` (40) before use. `clock_hz` is the effective sample clock. Bit *n* in `rx_mask` selects receive mode *n*. Bit *n* in `tx_mask` selects source modulation *n*. These masks describe hardware support. Port availability, calibration, ownership and output permissions still apply.
-
-### Receive
-
-[The passive C example](c/examples/modem_rx.c) prints 64 raw DBPSK decisions. Select a single RX port and configure the tuned receiver with `demod = 1` before calling `kc_modem_config` (41). This borrows the FM frontend. Use `mode = 0` to restore its normal channel filter. Retry `-EAGAIN` during tuning. Set unused fields to zero.
-
-| Mode | Configuration | Raw 32-bit record |
-|---|---|---|
-| 1 OOK | 24-bit magnitude thresholds, low < high | Previous level in bit 24, saturated run length in bits 23–0 |
-| 2 2FSK | Signed 16-bit center in low | Decision in bit 16, signed soft value in bits 15–0 |
-| 3 4FSK | Same center, positive 16-bit outer threshold in high | Gray decision in bits 17–16, signed soft value in bits 15–0 |
-| 4 DBPSK | Optional `KC_MODEM_WEAK` flag | Bit 26, signed real and imaginary values in bits 25–13 and 12–0 |
-| 5 DQPSK | Default flags | Bits 27–26, same soft values as DBPSK |
-| 6 BPSK | Optional `KC_MODEM_WEAK` flag | Bit 31, signed I and Q in bits 29–15 and 14–0 |
-| 7 QPSK | Default flags | Bits 31–30, same soft values as BPSK |
-
-`kc_modem_read` (42) returns a 28-byte header and up to 256 words. A header alone means the queue is empty. Zero is a valid record. A larger buffer passed to `kc_call(KC_MODEM_READ, ...)` can receive up to 4,096 words. Check `epoch`, `fifo_lost`, `ingress_lost` and `software_lost` on each read. Resynchronize after a change. A saturated FIFO loss count of 16,383 requires restarting the capture. Applications handle framing, carrier ambiguity and error correction.
-
-### Transmit
-
-Configure the existing signal source with `KC_MOD_BPSK` (6) or `KC_MOD_DBPSK` (7), baud in `tone_hz`, and zero in `mod_value` and `iq_swap`. Wait for `KC_SRC_READY`. Call `kc_modem_load(words, count)` (43) with 1–256 complete 32-bit words. The sequence repeats without padding, least significant bit first. Loading leaves RF off. Use the existing authorized `kc_source_output(1)` call to request output, check `kc_source_status` for `KC_SRC_OUTPUT` or errors, and always stop via `kc_source_stop()`. Reload before each start. Use opposite ports for simultaneous receive and transmit.
-
-Both directions use 8 samples per symbol. For OOK, a run of 8 samples is one nominal symbol. Choose 1,000–62,500 Bd with an exact divider `clock_hz / (8 * baud)`. RX requires an even divider from 8 to 16,384. TX requires an integer from 64 to 16,384. At 40 MHz, 5,000 Bd gives 1,000 in each direction. Unsupported rates return `-ERANGE`.
-
-| C / C++ | TinyGo | Rust |
-|---|---|---|
-| `kc_modem_caps` | `ReadModemCaps` | `modem_caps` |
-| `kc_modem_config` | `ModemConfigure` | `modem_config` |
-| `kc_modem_read` | `ModemRead` | `modem_read` |
-| `kc_modem_load` | `ModemLoad` | `modem_load` |
-
-## Receiver Demodulator Apps
-
-Tag a `.kcapp` as a Receiver-hosted demodulator with `app_name.py --type demod --demod-category <analog|voice|broadcast|nav>`. Demodulator apps appear in both **Home → Apps** (with a `Demod` badge; opening them jumps to Receiver **MODU → Demod Mode** focused on the app) and the Receiver **Demod Mode** picker (with a `KCApp` marker).
-
-While running inside Receiver mode, the live spectrum, waterfall, tuning, and S-meter keep running, and **all RF transmit operations are disabled by default** (returning `-EPERM` / `-1`, with TX capabilities masked to zero). Use opcodes 44–49 (`kc_demod_state`, `kc_demod_config`, `kc_demod_menu_set`, `kc_demod_overlay`, `kc_demod_event`, `kc_demod_overlay_text`) to read tuning/signal state, set IF bandwidth or source tap, customize the Receiver **MODU** and **AF** menus (up to 8 items each with value-list pickers, toggles, actions, or overlay triggers), and pop up a floating overlay window with RGB565 graphics or text plus custom **F1–F4** softkeys (**F5 is always reserved as Back**). See [rust/examples/demod_fm.rs](rust/examples/demod_fm.rs) for a complete working FM/AM demodulator example.
-
-## Performance and tests
-
-On one KC908, five paired runs gave median AOT times of **202 ms** for 12 million integer updates, **137 ms** for a single-precision FIR and **465 ms** for 128 MiB of logical memory traffic. The display test submitted **4.36 full frames/s**, and the receiver app collected **24.45 FFT frames/s**. The compute example took **54.55 s** to launch cold and **0.24–0.25 s** from cache. The benchmark report describes workloads, reference builds, data delivery and audio results. [Measurements and reproduction](BENCHMARKS.md)
-
-Run `python tests/test_metadata.py` for metadata checks, and compile/run `tests/test_apps_dsp.c` for host-side DSP tests. With the three language toolchains and Node.js installed, `python tests/abi/run.py` builds all three ABI clients and checks the data layouts for all 43 operations.
-
-## App Examples
-
-Copy built `.kcapp` modules to `apps/` on the SD card to run them on the KC908 (prebuilt binaries for the three showcase apps are also placed in `dist/kcapps/` in the repository; to generate assets for a source build of `Bench-media`, run `python c/bench/make_assets.py apps/assets` and copy `assets/` alongside the apps).
-
-| Category | App / Package Name | Source Location | Language | Description |
+| Opcode(s) | Purpose | C (`kcapp_client.h`) | Go (`kcapp.go`) | Rust (`lib.rs`) |
 |---|---|---|---|---|
-| Showcase | Satellite Tracker (`sat_tracker.kcapp`) | [c/apps/sat_tracker.c](c/apps/sat_tracker.c) (`sat_math.h`, `kcapp_gfx.h`) | C | LEO amateur & weather satellite pass predictor with compass/tilt guidance, GPS, live Doppler receiver tuning, and sandboxed QTH persistence (`800 × 454` UI with custom FN bar). |
-| Showcase | ISM Signal Analyzer (`ism_analyzer.kcapp`) | [c/apps/ism_analyzer.c](c/apps/ism_analyzer.c) (`ism_decode.h`, `kcapp_gfx.h`) | C | 433/315/868/915 MHz raw IQ (`kc_iq_wait`) envelope & logic scope, pulse-width histogram, OOK/EV1527/PT2262 decoder, capture freeze, and sandboxed packet logging. |
-| Showcase | Audio / CW / DTMF Scope (`audio_scope.kcapp`) | [c/apps/audio_scope.c](c/apps/audio_scope.c) (`audio_dsp.h`, `kcapp_gfx.h`) | C | Switchable board-mic / hand-mic / FM RX audio input, live time-domain waveform & 8 kHz spectrum, DTMF/CW decoding, speaker test-tone generator, and log export. |
-| Example | `00-C-Hello.kcapp` | [c/examples/hello.c](c/examples/hello.c) | C | Minimal console greeting; press ENTER to exit. |
-| Example | `01-C-Receiver.kcapp` | [c/examples/receiver.c](c/examples/receiver.c) | C | Configures raw RX for FFT and IQ reads, then switches to FM to read decoded PCM. |
-| Example | `02-Go-Display.kcapp` | [go/examples/display/main.go](go/examples/display/main.go) | Go | Draws three RGB565 bars, then switches to console on knob/key input to print board info, key events and elapsed time. |
-| Example | `03-Rust-Decoders.kcapp` | [rust/examples/decoders.rs](rust/examples/decoders.rs) | Rust | Exercises DMR, ADS-B, GPS L1, DTMB and DRM receiver configurations and decoder readouts. |
-| Example | `04-C-Shift-Exit.kcapp` | [c/examples/shift_exit.c](c/examples/shift_exit.c) | C | Spins without polling keys to test the host's 5-second physical SHIFT force-exit escape. |
-| Example | `05-C-Modes.kcapp` | [c/examples/modes.c](c/examples/modes.c) | C | Probes receive configuration return codes across modes 0–19 on the current hardware. |
-| Example | Rust minimal console | [rust/examples/hello.rs](rust/examples/hello.rs) | Rust | Minimal `#![no_std]` console example calling raw `kc.call`; press ENTER to exit. |
-| Benchmark | `Bench-compute.kcapp` | [c/bench/compute.c](c/bench/compute.c) | C | Integer, single-precision FIR and 128 MiB logical memory throughput benchmark. |
-| Benchmark | `Bench-display.kcapp` | [c/bench/display.c](c/bench/display.c) | C | Host call round-trip latency and full-frame RGB565 tile submission rate test. |
-| Benchmark | `Bench-receive.kcapp` | [c/bench/receive.c](c/bench/receive.c) | C | Receiver FFT and IQ waveform throughput measurement. |
-| Benchmark | `Bench-sound.kcapp` | [c/bench/sound.c](c/bench/sound.c) | C | Built-in microphone capture and speaker PCM playback/drain test. |
-| Benchmark | `Bench-media.kcapp` | [c/bench/media.c](c/bench/media.c) | C | Verifies IQ asset loading and FM data-source setup with RF output disabled (requires `apps/assets/`). |
-| Benchmark | `Bench-source.kcapp` | [c/bench/source.c](c/bench/source.c) | C | Configures all five modulations and requests a brief PORT1, 100 MHz, −80 dBm CW pulse on ENTER (**connect a 50 Ω dummy load to PORT1 before running**). |
+| 1 | ABI version, display size, and board ID | `kc_info` | `ReadInfo` | `info` |
+| 2 | Monotonic millisecond clock (32-bit wrap) | `kc_millis` | `ReadMillis` | `millis` |
+| 3 | Key events and signed knob deltas | `kc_key` | `ReadKey` | `key` |
+| 4 | UTF-8 console output (≤ 1024 B/call) | `kc_console` | `Console` | `console` |
+| 5 | Display mode (`0` console, `1` RGB565) | `kc_screen` | `Screen` | `screen` |
+| 6 | Submit RGB565 rectangle (`800 × 454` surface) | `kc_pixels` | `Pixels` | `pixels` |
+| 7–8 | Configure / release receiver | `kc_rx_config` / `kc_rx_stop` | `Configure` / `Stop` | `configure` / `stop` |
+| 9 | Read calibrated FFT bins (float32 dBm, ≤ 4096) | `kc_fft` | `ReadFFT` | `fft` |
+| 10, 27 | Latest or blocking buffered IQ (single / dual port) | `kc_iq`, `kc_iq_wait`, `kc_dual_iq`, `kc_dual_iq_wait` | `ReadIQ`, `WaitIQ`, `ReadDualIQ`, `WaitDualIQ` | `iq`, `wait_iq`, `dual_iq`, `wait_dual_iq` |
+| 11 | Demodulated mono float32 PCM audio | `kc_audio` | `ReadAudio` | `audio` |
+| 12 | ADS-B aircraft target list (16 B/entry) | `kc_adsb` | `ReadADSB` | `adsb` |
+| 13 | GPS fix, PDOP, and satellite count | `kc_gps` | `ReadGPS` | `gps` |
+| 14 | Exit application immediately | `kc_exit` | `Exit` | `exit` |
+| 15 | Digital demodulator status text | `kc_demod_text` | `DemodText` | `demod_text` |
+| 16–19 | Signal source config, status, RF output, stop | `kc_source_config`, `kc_source_status`, `kc_source_output`, `kc_source_stop` | `ConfigureSource`, `ReadSourceStatus`, `SourceOutput`, `SourceStop` | `configure_source`, `source_status`, `source_output`, `source_stop` |
+| 20–21 | Source IQ slice / asset & FM data / asset | `kc_source_iq_slice`, `kc_source_iq_file`, `kc_source_fm_data`, `kc_source_fm_file` | `SourceIQSlice`, `SourceIQFile`, `SourceFMData`, `SourceFMFile` | `source_iq_slice`, `source_iq_file`, `source_fm_data`, `source_fm_file` |
+| 22–26 | Sound endpoint open/close, speaker write/drain, mic read | `kc_sound_open`, `kc_sound_close`, `kc_speaker_write`, `kc_sound_drain`, `kc_mic_read` | `SoundOpen`, `SoundClose`, `SpeakerWrite`, `SoundDrain`, `MicRead` | `sound_open`, `sound_close`, `speaker_write`, `sound_drain`, `mic_read` |
+| 28 | Read-only sensors (compass, tilt, mag, baro, temps) | `kc_sensors` | `ReadSensors` | `sensors` |
+| 29 | Read-only UTC wall clock & local timezone offset | `kc_walltime` | `ReadWallTime` | `walltime` |
+| 30–33 | Sandboxed per-app storage list / read / write / delete | `kc_store_list`, `kc_store_read`, `kc_store_write`, `kc_store_delete` | `StoreList`, `StoreRead`, `StoreWrite`, `StoreDelete` | `store_list`, `store_read`, `store_write`, `store_delete` |
+| 34–37 | DRM30 / DRM+ status, services, text, config | `kc_drm_status`, `kc_drm_services`, `kc_drm_text`, `kc_drm_config` | `ReadDRMStatus`, `ReadDRMServices`, `ReadDRMText`, `DRMConfigure` | `drm_status`, `drm_services`, `drm_text`, `drm_config` |
+| 38 | Query RF port, frequency range & duplex capabilities | `kc_caps` | `ReadCaps` | `caps` |
+| 39 | Live baseband TX IQ streaming / cyclic AWG write | `kc_tx_iq_write` | `TxIQWrite` | `tx_iq_write` |
+| 40–43 | RADIO hardware modem caps, RX config/read, TX load | `kc_modem_caps`, `kc_modem_config`, `kc_modem_read`, `kc_modem_load` | `ReadModemCaps`, `ModemConfigure`, `ModemRead`, `ModemLoad` | `modem_caps`, `modem_config`, `modem_read`, `modem_load` |
+| 44–49 | Receiver-hosted demodulator state, config, menus, overlay, events | `kc_demod_state`, `kc_demod_config`, `kc_demod_menu_set`, `kc_demod_overlay`, `kc_demod_event`, `kc_demod_overlay_text` | `ReadDemodState`, `DemodConfigure`, `DemodMenuSet`, `DemodOverlay`, `ReadDemodEvent`, `DemodOverlayText` | `demod_state`, `demod_config`, `demod_menu_set`, `demod_overlay`, `demod_event`, `demod_overlay_text` |
+| 50–51 | Key event flags (`0x10xx` release) & live held-key / PTTx state | `kc_key_config`, `kc_key_state` | `KeyConfig`, `ReadKeyState` | `key_config`, `key_state` |
 
-> All benchmark apps return to the launcher on ENTER; the three showcase apps exit cleanly via their bottom F5 button, and holding physical SHIFT for five seconds always forces exit from any running app.
+## Subsystems & Usage Notes
+
+### Input & Key State
+
+`kc_key` returns key event codes (`0x80xx` press, `0x40xx` long press, `0x20xx` repeat, and optional `0x10xx` release when enabled via `KC_KEY_CONFIG` with `KC_KEY_CFG_RELEASE`) along with signed rotary knob deltas (`code = 0x10000 + index`). Physical and virtual PTTx events report code `0x0044`. Call `KC_KEY_STATE` (`kc_key_state`) at any time for an authoritative live bitmask of currently held keys and PTTx state.
+
+### Receiver, Buffered IQ & Demodulation
+
+- **Ports & Modes**: Frequencies, span, lowpass, RBW, and bandwidth are in Hz. Port `1` selects P1, `2` selects P2, and `3` selects P1+P2 coherent dual RX (`demod = 0` on bidirectional models, delivering interleaved `[P1_I, P1_Q, P2_I, P2_Q]` int32 quads). Demod modes: `0` raw IQ, `1–6` FM/AM/USB/LSB/CW/IQ, `7–15` dPMR/DMR/PDT/NXDN-D/NXDN-VD/P25P1/YSF/D-STAR/TETRA, `16` ADS-B (lat/lon in 10⁻⁵ deg), `17` GPS L1 (1575.42 MHz, lat/lon in 10⁻⁷ deg), and `19` DRM30/DRM+ (bandwidth `0` auto, `10000`, `20000`, `100000` Hz; query/control via `KC_DRM_*`).
+- **Buffered IQ**: For continuous DSP, configure raw IQ (`demod = 0`) and loop on `kc_iq_wait` / `WaitIQ` / `wait_iq`. The first call subscribes to a 128-block queue (oldest block dropped on overflow; ~250 ms timeout returns `-11`). Check unsigned 32-bit sequence numbers for gaps. Retuning resets the queue.
+
+### Signal Source, Full Duplex & Live TX IQ
+
+- Query `KC_CAPS` (`kc_caps`) for `rx_port_mask`, `tx_port_mask`, frequency limits, and capability flags (`KC_CAP_DUPLEX`, `KC_CAP_DUAL_RX`, `KC_CAP_DUAL_TX`, `KC_CAP_BIDIRECTIONAL`, `KC_CAP_TX_IQ`, `KC_CAP_HW_GPS_BLOCKS_P1`, `KC_CAP_SHARED_LOW_LO`).
+- **Modulations (`0–7`)**: CW, AM, FM, PM, IQ file, live TX IQ (`KC_MOD_TX_IQ = 5`), BPSK (`6`), DBPSK (`7`). After `kc_source_config`, poll `kc_source_status` until `KC_SRC_READY` before enabling RF with `kc_source_output(1)`. Disable output before reconfiguring and always stop via `kc_source_stop()`.
+- **Full Duplex & Dual-Port TX**: Opposite-port RX + TX runs concurrently in either start order (P1 TX + P2 RX on unidirectional models; either direction on bidirectional models). When RX and TX share an external converter LO (`KC_CAP_SHARED_LOW_LO` or frequencies above 6 GHz), TX and RX must remain within ±25 MHz (`-ERANGE`). Coherent dual-port TX (`port = 3`) is available on bidirectional models across 1–6 GHz.
+- **Live Baseband TX IQ (`KC_MOD_TX_IQ = 5`)**: Stream signed 16-bit interleaved `[I, Q]` pairs via `kc_tx_iq_write` at 10 kS/s–2.5 MS/s (up to 4,096 pairs per call). Default mode streams continuously (returning `-11` when the buffer is full); set `KC_TX_IQ_FLAG_LOOP` for cyclic AWG playback or `KC_TX_IQ_FLAG_RESET` to flush.
+- **Media Assets**: `KC_SOURCE_IQ_SLICE` and `KC_SOURCE_FM_DATA` can either use the front-panel selection or pass a single filename under SD `apps/assets/` (≤ 47 UTF-8 bytes). For `KC_SOURCE_FM_DATA`, `bitrate` (`1200` or `9600`) is required only for APRS (`source = 1`); other FM sources accept `bitrate = 0`.
+
+### Audio & Companion Modes
+
+- Sound endpoints are `1` (speaker), `2` (built-in mic), and `3` (hand mic), using mono float32 PCM (`-1.0` to `+1.0`) at nominal **32 kHz** (up to 2,000 frames per call). Poll `kc_sound_drain` to `0` before closing the speaker.
+- **Companion speaker with raw IQ**: Configure single-port raw IQ (`demod = 0`, `port = 1` or `2`), then open the speaker once IQ arrives. Retuning while staying in single-port raw IQ keeps the companion speaker open transparently (`kc_speaker_write` returns `-11` and `kc_sound_drain` returns `0` during the brief retune pause). Close the speaker before switching to `demod != 0` or `port = 3` (`-16`).
+- **Mic + live TX IQ coexistence**: Built-in mic (`2`) and hand mic (`3`) can run concurrently with live TX IQ (`KC_MOD_TX_IQ = 5`) in either start/stop order, including repeated TX re-keys while the mic stays open. Other RF/audio combinations are mutually exclusive (`-16`).
+
+### RADIO Hardware Modem (Opcodes 40–43)
+
+Query `kc_modem_caps` (40) before use (`rx_mask` bits select RX modes `1–7`; `tx_mask` bits select source modulations `6–7`). Both RX and TX operate at **8 samples per symbol** for 1,000–62,500 Bd where `clock_hz / (8 * baud)` is an exact integer (RX requires an even divider in `8..16,384`; TX requires an integer divider in `64..16,384`; unsupported rates return `-ERANGE`).
+
+- **Receive**: Configure single-port RX with `demod = 1`, call `kc_modem_config` (41), loop on `kc_modem_read` (42) (returns `28 + 4 * count` bytes; a 28-byte header alone means empty, and `0` is a valid record; up to 256 words with the default struct or up to 4,096 words with a larger `kc_call` buffer), and restore normal FM with `mode = 0` before `kc_rx_stop()`. Resynchronize if `epoch`, `fifo_lost`, `ingress_lost`, or `software_lost` changes; restart capture if `fifo_lost` saturates at `16,383`. See [c/examples/modem_rx.c](c/examples/modem_rx.c).
+
+| RX Mode | Configuration | Raw 32-bit Record (LSB = bit 0) |
+|---|---|---|
+| 1 OOK | 24-bit magnitude thresholds (`0 ≤ low < high`) | Bit 24: previous level; bits 23–0: saturated run length (samples) |
+| 2 2FSK | Signed 16-bit center offset in `low` | Bit 16: decision; bits 15–0: signed soft value |
+| 3 4FSK | Signed 16-bit center in `low`, positive outer threshold in `high` | Bits 17–16: Gray decision; bits 15–0: signed soft value |
+| 4 DBPSK | Optional `KC_MODEM_WEAK` flag | Bit 26: decision; bits 25–13 & 12–0: signed real & imag |
+| 5 DQPSK | `flags = 0` | Bits 27–26: decision; bits 25–13 & 12–0: signed real & imag |
+| 6 BPSK | Optional `KC_MODEM_WEAK` flag | Bit 31: decision; bits 29–15 & 14–0: signed I & Q |
+| 7 QPSK | `flags = 0` | Bits 31–30: decision; bits 29–15 & 14–0: signed I & Q |
+
+- **Transmit**: Configure the signal source with `KC_MOD_BPSK` (6) or `KC_MOD_DBPSK` (7), `tone_hz = baud`, and `mod_value = iq_swap = 0`. Once `KC_SRC_READY`, call `kc_modem_load` (43) with 1–256 cyclic 32-bit words (transmitted LSB-first without padding). Loading does not enable RF; call `kc_source_output(1)` to transmit and `kc_source_stop()` when done.
+
+### Receiver-Hosted Demodulator Apps (Opcodes 44–49)
+
+Tag a `.kcapp` with `app_name.py --type demod --demod-category <analog|voice|broadcast|nav>` to integrate it directly into the Receiver's **MODU → Demod Mode** picker (it also appears in **Home → Apps** with a `Demod` badge). While hosted inside Receiver mode, the live spectrum, waterfall, tuning, and S-meter stay active and **all RF TX APIs are disabled (`-EPERM`)**. Use opcodes 44–49 to read tuning/signal state, set IF bandwidth or tap source, register custom **MODU** and **AF** menu items (up to 8 each), and open a floating graphics or text overlay with custom **F1–F4** softkeys (**F5 is reserved as Back**). See [rust/examples/demod_fm.rs](rust/examples/demod_fm.rs).
+
+### Sensors, Clock & Sandboxed Storage
+
+- **Sensors (`KC_SENSORS`)**: Read-only 72-byte telemetry struct with validity `flags` for magnetic heading, pitch/roll/3-axis acceleration, magnetometer, barometric pressure/altitude/ambient temperature, and CPU/RFIC temperatures.
+- **Wall Clock (`KC_WALLTIME`)**: Read-only UTC Unix seconds/nanoseconds, local timezone offset in seconds, and clock/timezone/GPS-lock flags.
+- **Sandboxed Storage (`KC_STORE_*`)**: Per-app persistent directory under SD `apps/data/<app>/` derived by the host from the `.kcapp` filename. Accepts flat safe ASCII leaf filenames only (≤ 47 bytes; no path separators, `..`, leading/trailing `.`, reserved names, or `.kcapp`/`.aot`/`.tmp`/`.part` extensions). Limits: 256 KiB per file, 32 files and 2 MiB total per app, 16 KiB max per read/write call, with atomic writes and strict per-app isolation.
+
+## Examples, Benchmarks & Tests
+
+Copy built `.kcapp` binaries to `apps/` on the SD card. For `c/bench/media.c`, generate test assets first with `python c/bench/make_assets.py apps/assets` and copy `assets/` alongside your apps.
+
+| Category | Source | Language | Description |
+|---|---|---|---|
+| Showcase | [c/apps/sat_tracker.c](c/apps/sat_tracker.c) | C | LEO amateur & weather satellite pass predictor with compass/tilt guidance, GPS, live Doppler receiver tuning, and sandboxed QTH storage (`800 × 454` UI). |
+| Showcase | [c/apps/ism_analyzer.c](c/apps/ism_analyzer.c) | C | 315/433/868/915 MHz buffered IQ (`kc_iq_wait`) envelope & logic scope, pulse-width histogram, OOK/EV1527/PT2262 decoder, freeze, and log export. |
+| Showcase | [c/apps/audio_scope.c](c/apps/audio_scope.c) | C | Switchable board-mic / hand-mic / FM RX audio scope with live waveform, 8 kHz spectrum, DTMF/CW decoding, test-tone output, and log export. |
+| Example | [c/examples/hello.c](c/examples/hello.c) | C | Minimal console greeting; press Enter to exit. |
+| Example | [c/examples/receiver.c](c/examples/receiver.c) | C | Configures raw RX for FFT and IQ reads, then switches to FM for decoded PCM. |
+| Example | [c/examples/modes.c](c/examples/modes.c) | C | Probes receiver configuration return codes across demod modes 0–19. |
+| Example | [c/examples/shift_exit.c](c/examples/shift_exit.c) | C | Loops without polling keys to test the host's 5-second physical Shift force-exit. |
+| Example | [c/examples/modem_rx.c](c/examples/modem_rx.c) | C | Passive RADIO hardware modem example reading 64 DBPSK decisions and loss counters. |
+| Example | [go/examples/display/main.go](go/examples/display/main.go) | Go | Draws RGB565 bars, then switches to console on knob/key input to print device info and events. |
+| Example | [rust/examples/hello.rs](rust/examples/hello.rs) | Rust | Minimal `#![no_std]` console app calling raw `kc.call`. |
+| Example | [rust/examples/decoders.rs](rust/examples/decoders.rs) | Rust | Exercises DMR, ADS-B, GPS L1, DTMB, and DRM receiver configurations and readouts. |
+| Example | [rust/examples/demod_fm.rs](rust/examples/demod_fm.rs) | Rust | Complete Receiver-hosted FM/AM demodulator extension with custom menus and floating overlay. |
+| Benchmark | [c/bench/compute.c](c/bench/compute.c) | C | Integer, single-precision FIR, and 128 MiB memory throughput benchmark. |
+| Benchmark | [c/bench/display.c](c/bench/display.c) | C | Synchronous host-call latency and tiled full-frame RGB565 submission rate test. |
+| Benchmark | [c/bench/receive.c](c/bench/receive.c) | C | Receiver FFT, IQ, and FM audio polling throughput measurement. |
+| Benchmark | [c/bench/sound.c](c/bench/sound.c) | C | Built-in microphone capture and speaker PCM playback/drain test. |
+| Benchmark | [c/bench/media.c](c/bench/media.c) | C | IQ slice asset loading and FM data-source setup with RF output disabled (requires `apps/assets/`). |
+| Benchmark | [c/bench/source.c](c/bench/source.c) | C | Configures modulations and triggers a brief PORT1, 100 MHz, −80 dBm CW pulse on Enter (**connect a 50 Ω dummy load to PORT1 before running**). |
+
+### Benchmarks
+
+Measured on a KC908 across five paired runs: median cached AOT compute times were **202 ms** (12M integer updates), **137 ms** (single-precision FIR), and **465 ms** (128 MiB memory traffic), with **4.36 full RGB565 frames/s** display submission, **24.45 FFT frames/s**, and **0.24–0.25 s** cached launch time (54.55 s cold compile). See [BENCHMARKS.md](BENCHMARKS.md) for full results and reproduction steps.
+
+### Running Host Tests
+
+```sh
+# Metadata CLI unit tests (Python only)
+python tests/test_metadata.py
+
+# Host unit tests for showcase DSP / orbital math modules
+cc -Ic/apps tests/test_apps_dsp.c -lm -o test_apps_dsp && ./test_apps_dsp
+
+# Cross-language ABI byte-layout test (requires Clang/Zig, TinyGo, rustc, Node.js; verifies 45 ABI calls)
+python tests/abi/run.py
+```
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE).
